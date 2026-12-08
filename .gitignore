@@ -1,0 +1,9 @@
+node_modules
+.next
+.env.local
+.DS_Store
+
+# Arquivos de ambiente e credenciais
+.env
+.env.*
+!.env.example
