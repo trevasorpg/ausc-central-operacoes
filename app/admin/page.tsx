@@ -15,7 +15,7 @@ export default function AdminPage() {
 
   useEffect(()=>{
     if(!supabase) { setNotice("Supabase ainda não configurado."); return; }
-    supabase.auth.getUser().then(async ({data})=>{
+    supabase!.auth.getUser().then(async ({data})=>{
       if(!data.user){router.replace("/login");return;}
       const {data:profile}=await supabase!.from("profiles").select("role").eq("id",data.user.id).single();
       if(profile?.role!=="admin"){router.replace("/mapa");return;}
@@ -31,7 +31,7 @@ export default function AdminPage() {
     if(!supabase)return;
     const n=Number(deaths);
     if(!Number.isInteger(n)||n<0||n>100){setNotice("Informe um número inteiro entre 0 e 100.");return;}
-    const {data:userData}=await supabase.auth.getUser();
+    const {data:userData}=await supabase!.auth.getUser();
     const {error}=await supabase!.from("operation_state").update({current_deaths:n,updated_at:new Date().toISOString(),updated_by:userData.user?.id}).eq("id",1);
     setNotice(error?"Falha ao salvar: "+error.message:"Contador atualizado para todos os operadores.");
     if(!error) await supabase!.from("admin_audit_log").insert({actor_id:userData.user?.id,action:"UPDATE_DEATH_COUNTER",entity_type:"operation_state",entity_id:"1",after_data:{current_deaths:n}});
@@ -41,7 +41,7 @@ export default function AdminPage() {
     const latitude=Number(lat),longitude=Number(lon);
     if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||latitude < 24||latitude>50||longitude < -125||longitude>-66){setNotice("Coordenadas fora da área continental dos EUA.");return;}
     const row=incidents.find(i=>i.id===selected);
-    const {data:userData}=await supabase.auth.getUser();
+    const {data:userData}=await supabase!.auth.getUser();
     const {error}=await supabase!.from("incidents").update({latitude,longitude,updated_at:new Date().toISOString()}).eq("id",selected);
     if(!error) {
       await supabase!.from("incident_movements").insert({incident_id:selected,latitude,longitude,recorded_by:userData.user?.id,note:"Movimentação administrativa"});
