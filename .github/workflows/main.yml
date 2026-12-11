@@ -1,0 +1,31 @@
+
+name: Verificacao AUSC
+
+on:
+  push:
+    branches:
+      - principal
+  pull_request:
+    branches:
+      - principal
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Verificar aplicacao
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Compilar aplicacao
+        run: npm run build
