@@ -17,7 +17,7 @@ export default function AdminPage() {
     if(!supabase) { setNotice("Supabase ainda não configurado."); return; }
     supabase.auth.getUser().then(async ({data})=>{
       if(!data.user){router.replace("/login");return;}
-      const {data:profile}=await supabase.from("profiles").select("role").eq("id",data.user.id).single();
+      const {data:profile}=await supabase!.from("profiles").select("role").eq("id",data.user.id).single();
       if(profile?.role!=="admin"){router.replace("/mapa");return;}
       setReady(true);
       const {data:op}=await supabase.from("operation_state").select("current_deaths").eq("id",1).single();
