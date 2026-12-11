@@ -15,7 +15,7 @@ export default function AdminPage() {
 
   useEffect(()=>{
     if(!supabase) { setNotice("Supabase ainda não configurado."); return; }
-    const client = supabase;
+    const client = supabase!;
     client.auth.getUser().then(async ({data})=>{
       if(!data.user){router.replace("/login");return;}
       const {data:profile}=await client.from("profiles").select("role").eq("id",data.user.id).single();
