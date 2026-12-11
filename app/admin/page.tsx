@@ -20,9 +20,9 @@ export default function AdminPage() {
       const {data:profile}=await supabase!.from("profiles").select("role").eq("id",data.user.id).single();
       if(profile?.role!=="admin"){router.replace("/mapa");return;}
       setReady(true);
-      const {data:op}=await supabase.from("operation_state").select("current_deaths").eq("id",1).single();
+      const {data:op}=await supabase!.from("operation_state").select("current_deaths").eq("id",1).single();
       if(op)setDeaths(String(op.current_deaths));
-      const {data:rows}=await supabase.from("incidents").select("id,code,name,latitude,longitude").order("code");
+      const {data:rows}=await supabase!.from("incidents").select("id,code,name,latitude,longitude").order("code");
       setIncidents(rows||[]);
     });
   },[router]);
