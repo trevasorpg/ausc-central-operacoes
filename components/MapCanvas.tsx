@@ -4,7 +4,7 @@ import { ComposableMap, Geographies, Geography, Marker, ZoomableGroup } from "re
 import { supabase } from "@/lib/supabase";
 import { geoCentroid } from "d3-geo";
 
-const GEO_URL = "https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json";
+const GEO_URL = "https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json?test=1";
 type Incident = { id: string; code: string; name: string; latitude: number; longitude: number; photo_url: string | null; status: string };
 const stateLabels: Record<string,string> = {
   "Alabama":"ALABAMA","Alaska":"ALASKA","Arizona":"ARIZONA","Arkansas":"ARKANSAS","California":"CALIFÓRNIA",
