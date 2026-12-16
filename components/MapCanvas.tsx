@@ -70,7 +70,7 @@ export function MapCanvas() {
       <ComposableMap projection="geoAlbersUsa" projectionConfig={{scale:980}} width={1100} height={690} style={{width:"100%",height:"100%"}}>
         <ZoomableGroup zoom={zoom} minZoom={.8} maxZoom={2.8}>
           <Geographies geography={GEO_URL}>
-            {({geographies}) => geographies.map(geo => {
+            {({geographies}: {geographies: any[]}) => geographies.map((geo: any) => {
               const name = geo.properties.name as string;
               const center = geoCentroid(geo);
               return <g key={geo.rsmKey}>
