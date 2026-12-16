@@ -35,12 +35,13 @@ export function MapCanvas() {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.from("profiles").select("role").single().then(({data}) => setAdmin(data?.role === "admin"));
-    supabase.from("incidents").select("*").eq("on_us_map",true).then(({data}) => { if(data?.length) setIncidents(data as Incident[]); });
-    supabase.from("operation_state").select("current_deaths,maximum_deaths").eq("id",1).single().then(({data}) => {
+    const client = supabase;
+    client.from("profiles").select("role").single().then(({data}) => setAdmin(data?.role === "admin"));
+    client.from("incidents").select("*").eq("on_us_map",true).then(({data}) => { if(data?.length) setIncidents(data as Incident[]); });
+    client.from("operation_state").select("current_deaths,maximum_deaths").eq("id",1).single().then(({data}) => {
       if(data) setFatalities({current:data.current_deaths,maximum:data.maximum_deaths});
     });
-    const channel = supabase.channel("ausc-map-live")
+    const channel = client.channel("ausc-map-live")
       .on("postgres_changes",{event:"*",schema:"public",table:"incidents"},payload => {
         if(payload.eventType === "UPDATE") setIncidents(old => old.map(i => i.id === (payload.new as Incident).id ? payload.new as Incident : i));
       })
@@ -48,7 +49,7 @@ export function MapCanvas() {
         const d = payload.new as {current_deaths:number;maximum_deaths:number};
         setFatalities({current:d.current_deaths,maximum:d.maximum_deaths});
       }).subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { client.removeChannel(channel); };
   }, []);
 
   const moveSelected = async (longitude:number, latitude:number) => {
