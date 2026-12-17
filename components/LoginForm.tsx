@@ -22,21 +22,78 @@ export function LoginForm() {
 
   const router = useRouter();
 
+  // Recupera as credenciais e verifica se já existe uma sessão válida.
   useEffect(() => {
-    try {
-      setEmail(localStorage.getItem(STORAGE_EMAIL) || "");
-      setAdminPassword(
-        localStorage.getItem(STORAGE_ADMIN_PASSWORD) || ""
-      );
-      setOperatorPassword(
-        localStorage.getItem(STORAGE_OPERATOR_PASSWORD) || ""
-      );
-    } catch (error) {
-      console.error("Erro ao recuperar credenciais:", error);
+    let cancelled = false;
+
+    async function initialize() {
+      try {
+        setEmail(localStorage.getItem(STORAGE_EMAIL) || "");
+        setAdminPassword(
+          localStorage.getItem(STORAGE_ADMIN_PASSWORD) || ""
+        );
+        setOperatorPassword(
+          localStorage.getItem(STORAGE_OPERATOR_PASSWORD) || ""
+        );
+      } catch (error) {
+        console.error("Erro ao recuperar credenciais:", error);
+      }
+
+      if (!supabase) {
+        if (!cancelled) setStorageLoaded(true);
+        return;
+      }
+
+      try {
+        const { data: sessionData, error: sessionError } =
+          await supabase.auth.getSession();
+
+        if (sessionError || !sessionData.session) {
+          if (!cancelled) setStorageLoaded(true);
+          return;
+        }
+
+        // Confirma que a sessão ainda é válida.
+        const { data: userData, error: userError } =
+          await supabase.auth.getUser();
+
+        if (userError || !userData.user) {
+          if (!cancelled) setStorageLoaded(true);
+          return;
+        }
+
+        // Identifica se a sessão pertence a um administrador ou operador.
+        const { data: role, error: roleError } =
+          await supabase.rpc("current_user_role");
+
+        if (cancelled) return;
+
+        if (!roleError && role === "admin") {
+          router.replace("/admin");
+          return;
+        }
+
+        if (!roleError && role === "operator") {
+          router.replace("/mapa");
+          return;
+        }
+
+        setStorageLoaded(true);
+      } catch (error) {
+        console.error("Erro ao verificar sessão:", error);
+
+        if (!cancelled) {
+          setStorageLoaded(true);
+        }
+      }
     }
 
-    setStorageLoaded(true);
-  }, []);
+    initialize();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -70,7 +127,9 @@ export function LoginForm() {
           return;
         }
 
-        const { error } = await supabase.auth.setSession(result.session);
+        const { error } = await supabase.auth.setSession(
+          result.session
+        );
 
         if (error) {
           setMessage(error.message);
@@ -83,7 +142,7 @@ export function LoginForm() {
           operatorPassword
         );
 
-        router.push("/mapa");
+        router.replace("/mapa");
       } else {
         const { data, error } =
           await supabase.auth.signInWithPassword({
@@ -124,16 +183,25 @@ export function LoginForm() {
           adminPassword
         );
 
-        router.push("/admin");
+        router.replace("/admin");
       }
     } catch (error) {
       console.error("Erro durante autenticação:", error);
+
       setMessage(
         "Não foi possível concluir a autenticação. Tente novamente."
       );
-    }
 
-    setBusy(false);
+      setBusy(false);
+    }
+  }
+
+  if (!storageLoaded) {
+    return (
+      <div className="login-card login-form">
+        <p>VERIFICANDO AUTENTICAÇÃO...</p>
+      </div>
+    );
   }
 
   return (
@@ -165,6 +233,7 @@ export function LoginForm() {
       {mode === "admin" && (
         <label>
           E-MAIL INSTITUCIONAL
+
           <input
             type="email"
             autoComplete="username"
@@ -201,7 +270,7 @@ export function LoginForm() {
 
       <button
         className="primary-action"
-        disabled={busy || !storageLoaded}
+        disabled={busy}
       >
         {busy ? "AUTENTICANDO..." : "AUTENTICAR"}
       </button>
