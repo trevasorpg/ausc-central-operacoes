@@ -51,7 +51,7 @@ type OperationState = {
   van_trip_destination_latitude: number | null;
   van_trip_destination_longitude: number | null;
   van_trip_started_at: string | null;
-  van_trip_duration_ms: number | 0;
+  van_trip_duration_ms: number;
   map_region: string | null;
 };
 
@@ -614,14 +614,14 @@ export function MapCanvas() {
         van_trip_destination_latitude: null,
         van_trip_destination_longitude: null,
         van_trip_started_at: null,
-        van_trip_duration_ms: null
+        van_trip_duration_ms: 0
       })
       .eq("id", 1);
 
     if (error) {
       console.error("Erro ao finalizar viagem:", error);
       finishedTripRef.current = null;
-      setMessage("Erro ao salvar a posição final da van.");
+      setMessage(`Erro ao salvar a posição final da van: ${error.message}`);
       return;
     }
 
