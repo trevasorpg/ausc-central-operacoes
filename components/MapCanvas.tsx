@@ -662,6 +662,7 @@ return () => {
   }, [applyOperationState]);
 
   
+ 
   useEffect(() => {
     const client = supabase;
 
@@ -757,6 +758,72 @@ return () => {
           payload => {
             if (active) {
               applyOperationState(payload.new as OperationState);
+            }
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "incidents"
+          },
+          payload => {
+            if (!active) return;
+
+            if (payload.eventType === "DELETE") {
+              const oldRow = payload.old as { id?: string };
+              setIncidents(current =>
+                current.filter(item => item.id !== oldRow.id)
+              );
+              return;
+            }
+
+            const next = payload.new as Incident;
+
+            setIncidents(current => {
+              const exists = current.some(item => item.id === next.id);
+
+              return exists
+                ? current.map(item =>
+                    item.id === next.id ? { ...item, ...next } : item
+                  )
+                : [...current, next];
+            });
+
+            if (
+              isAdminRef.current &&
+              next.code !== "INC-997" &&
+              next.on_us_map &&
+              next.latitude === null &&
+              next.longitude === null &&
+              !next.incident_trip_active
+            ) {
+              void client.from("incidents").update({
+                latitude: INITIAL_POSITION[1],
+                longitude: INITIAL_POSITION[0]
+              }).eq("id", next.id);
+            }
+          }
+        )
+        .subscribe();
+
+      if (!active && channel) {
+        void client.removeChannel(channel);
+      }
+    };
+
+    void load();
+
+    return () => {
+      active = false;
+
+      if (channel) {
+        void client.removeChannel(channel);
+      }
+    };
+  }, [applyOperationState]);
+
             }
           }
         )
