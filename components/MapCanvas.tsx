@@ -9,6 +9,8 @@ import {
   useState
 } from "react";
 
+import { useRouter } from "next/navigation";
+
 import {
   ComposableMap,
   Geographies,
@@ -17,7 +19,6 @@ import {
 } from "react-simple-maps";
 
 import { geoCentroid } from "d3-geo";
-
 import { supabase } from "@/lib/supabase";
 
 const GEO_URL =
@@ -35,13 +36,34 @@ type Trip = {
   durationMs: number;
 };
 
+type Incident = {
+  id: string;
+  code: string;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+  on_us_map: boolean;
+  incident_trip_active: boolean;
+  trip_origin_latitude: number | null;
+  trip_origin_longitude: number | null;
+  trip_destination_latitude: number | null;
+  trip_destination_longitude: number | null;
+  trip_started_at: string | null;
+  trip_duration_ms: number | null;
+};
+
 type MapContentsProps = {
   position: [number, number];
   trip: Trip | null;
   progress: number;
+  incidents: Incident[];
+  incidentProgress: number;
   isAdmin: boolean;
   selected: boolean;
+  selectedIncidentId: string | null;
   onSelectVan: () => void;
+  onSelectIncident: (id: string) => void;
+  onOpenDossier: (code: string) => void;
   onStateClick: (geography: any) => void;
 };
 
@@ -109,7 +131,6 @@ function getCurve(
 ) {
   const dx = end[0] - start[0];
   const dy = end[1] - start[1];
-
   const distance = Math.hypot(dx, dy);
 
   const bend = Math.min(
@@ -119,7 +140,6 @@ function getCurve(
 
   const midpointX = (start[0] + end[0]) / 2;
   const midpointY = (start[1] + end[1]) / 2;
-
   const length = distance || 1;
 
   const control: [number, number] = [
@@ -131,7 +151,6 @@ function getCurve(
     quadraticPoint(start, control, end, t);
 }
 
-// Camada geográfica independente da animação da van.
 const GeographyLayer = memo(function GeographyLayer({
   isAdmin,
   selected,
@@ -184,9 +203,14 @@ function MapContents({
   position,
   trip,
   progress,
+  incidents,
+  incidentProgress,
   isAdmin,
   selected,
+  selectedIncidentId,
   onSelectVan,
+  onSelectIncident,
+  onOpenDossier,
   onStateClick
 }: MapContentsProps) {
   const { projection } = useMapContext();
@@ -213,10 +237,8 @@ function MapContents({
 
   const moving = Boolean(trip);
 
-  const trail = [];
+  const vanTrail = [];
 
-  // Pontilhado preto que acompanha a van e desaparece
-  // progressivamente conforme ela avança.
   if (curve && trip && progress > 0) {
     const totalDashes = 22;
 
@@ -226,16 +248,10 @@ function MapContents({
 
       if (endT <= 0) continue;
 
-      const start = curve(Math.max(0, startT));
-      const end = curve(Math.min(1, endT));
-
-      const opacity =
-        0.95 * (1 - i / totalDashes);
-
-      trail.push({
-        start,
-        end,
-        opacity,
+      vanTrail.push({
+        start: curve(Math.max(0, startT)),
+        end: curve(Math.min(1, endT)),
+        opacity: 0.95 * (1 - i / totalDashes),
         key: i
       });
     }
@@ -250,7 +266,7 @@ function MapContents({
         onStateClick={onStateClick}
       />
 
-      {trail.map((dash) => (
+      {vanTrail.map((dash) => (
         <line
           key={dash.key}
           x1={dash.start[0]}
@@ -264,6 +280,182 @@ function MapContents({
           pointerEvents="none"
         />
       ))}
+
+      {incidents
+        .filter((incident) =>
+          incident.on_us_map &&
+          (
+            incident.incident_trip_active ||
+            (
+              incident.latitude !== null &&
+              incident.longitude !== null
+            )
+          )
+        )
+        .map((incident) => {
+          const incidentTrip =
+            incident.incident_trip_active &&
+            incident.trip_origin_latitude !== null &&
+            incident.trip_origin_longitude !== null &&
+            incident.trip_destination_latitude !== null &&
+            incident.trip_destination_longitude !== null
+              ? {
+                  origin: [
+                    incident.trip_origin_longitude,
+                    incident.trip_origin_latitude
+                  ] as [number, number],
+                  destination: [
+                    incident.trip_destination_longitude,
+                    incident.trip_destination_latitude
+                  ] as [number, number]
+                }
+              : null;
+
+          const incidentOrigin = incidentTrip
+            ? projection(incidentTrip.origin)
+            : null;
+
+          const incidentDestination = incidentTrip
+            ? projection(incidentTrip.destination)
+            : null;
+
+          const incidentCurve =
+            incidentOrigin && incidentDestination
+              ? getCurve(
+                  incidentOrigin as [number, number],
+                  incidentDestination as [number, number]
+                )
+              : null;
+
+          const incidentPoint = incidentCurve
+            ? incidentCurve(clamp(incidentProgress, 0, 1))
+            : incident.latitude !== null &&
+              incident.longitude !== null
+              ? projection([
+                  incident.longitude,
+                  incident.latitude
+                ])
+              : null;
+
+          const isSelected =
+            selectedIncidentId === incident.id;
+
+          const incidentTrail = [];
+
+          if (
+            incidentCurve &&
+            incident.incident_trip_active &&
+            incidentProgress > 0
+          ) {
+            const totalDashes = 22;
+
+            for (let i = 0; i < totalDashes; i++) {
+              const endT =
+                incidentProgress - 0.014 - i * 0.018;
+
+              const startT = endT - 0.009;
+
+              if (endT <= 0) continue;
+
+              incidentTrail.push({
+                start: incidentCurve(Math.max(0, startT)),
+                end: incidentCurve(Math.min(1, endT)),
+                opacity: 0.95 * (1 - i / totalDashes),
+                key: i
+              });
+            }
+          }
+
+          return (
+            <g key={incident.id}>
+              {incidentTrail.map((dash) => (
+                <line
+                  key={dash.key}
+                  x1={dash.start[0]}
+                  y1={dash.start[1]}
+                  x2={dash.end[0]}
+                  y2={dash.end[1]}
+                  stroke="#c62828"
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  opacity={dash.opacity}
+                  pointerEvents="none"
+                />
+              ))}
+
+              {incidentPoint && (
+                <g
+                  transform={`translate(${incidentPoint[0]}, ${incidentPoint[1]})`}
+                >
+                  {isSelected && isAdmin && (
+                    <circle
+                      r={27}
+                      fill="none"
+                      stroke="#d4af37"
+                      strokeWidth={2.5}
+                      strokeDasharray="5 4"
+                      pointerEvents="none"
+                    />
+                  )}
+
+                  <circle
+                    r={15}
+                    fill="#a71919"
+                    stroke="#f2d0c0"
+                    strokeWidth={2}
+                    style={{
+                      cursor: isAdmin ? "pointer" : "default"
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+
+                      if (incident.incident_trip_active) {
+                        return;
+                      }
+
+                      if (isAdmin) {
+                        onSelectIncident(incident.id);
+                      } else {
+                        onOpenDossier(incident.code);
+                      }
+                    }}
+                  />
+
+                  <text
+                    x={0}
+                    y={4}
+                    textAnchor="middle"
+                    fill="white"
+                    fontSize={10}
+                    fontWeight="bold"
+                    pointerEvents="none"
+                  >
+                    !
+                  </text>
+
+                  <text
+                    x={0}
+                    y={-23}
+                    textAnchor="middle"
+                    fill="#f1d5bd"
+                    fontSize={11}
+                    fontWeight="bold"
+                    stroke="#101112"
+                    strokeWidth={3}
+                    paintOrder="stroke"
+                    style={{ cursor: "pointer" }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onOpenDossier(incident.code);
+                    }}
+                  >
+                    {incident.code}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })}
 
       {currentPoint && (
         <g
@@ -314,19 +506,23 @@ function MapContents({
 }
 
 export function MapCanvas() {
+  const router = useRouter();
+
   const [position, setPosition] =
     useState<[number, number]>(INITIAL_POSITION);
 
   const [trip, setTrip] = useState<Trip | null>(null);
-
   const [progress, setProgress] = useState(0);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidentProgress, setIncidentProgress] = useState(0);
 
   const [isAdmin, setIsAdmin] = useState(false);
-
   const [selected, setSelected] = useState(false);
+  const [selectedIncidentId, setSelectedIncidentId] =
+    useState<string | null>(null);
 
+  const [mapRegion, setMapRegion] = useState("usa");
   const [loading, setLoading] = useState(true);
-
   const [message, setMessage] = useState("");
 
   const positionRef = useRef<[number, number]>(
@@ -334,8 +530,15 @@ export function MapCanvas() {
   );
 
   const tripRef = useRef<Trip | null>(null);
-
   const finishedTripRef = useRef<number | null>(null);
+  const finishedIncidentRef = useRef<string | null>(null);
+
+  const movingIncident = incidents.find(
+    (incident) => incident.incident_trip_active
+  );
+
+  const anyMovement =
+    Boolean(trip) || Boolean(movingIncident);
 
   const finishTrip = useCallback(async (finishedTrip: Trip) => {
     if (!supabase || !isAdmin) return;
@@ -384,12 +587,11 @@ export function MapCanvas() {
   const startTrip = useCallback(
     async (destination: [number, number]) => {
       if (!supabase || !isAdmin) return;
-
-      if (tripRef.current) return;
+      if (tripRef.current || movingIncident) return;
 
       const origin = positionRef.current;
-
       const startedAt = Date.now();
+
       const durationMs = getTripDuration(
         origin,
         destination
@@ -418,36 +620,175 @@ export function MapCanvas() {
         .eq("id", 1);
 
       if (error) {
-  console.error("Erro ao iniciar viagem:", error);
-
-  setMessage(
-    `ERRO SUPABASE: ${error.message} (Código: ${error.code})`
-  );
-
-  return;
+        console.error("Erro ao iniciar viagem:", error);
+        setMessage(`Erro Supabase: ${error.message}`);
+        return;
       }
 
       tripRef.current = newTrip;
       setTrip(newTrip);
       setProgress(0);
       setSelected(false);
+      setSelectedIncidentId(null);
       setMessage("Van em deslocamento.");
     },
-    [isAdmin]
+    [isAdmin, movingIncident]
+  );
+
+  const startIncidentTrip = useCallback(
+    async (incidentId: string, destination: [number, number]) => {
+      if (!supabase || !isAdmin) return;
+      if (tripRef.current || movingIncident) return;
+
+      const incident = incidents.find(
+        (item) => item.id === incidentId
+      );
+
+      if (
+        !incident ||
+        incident.latitude === null ||
+        incident.longitude === null
+      ) {
+        setMessage("Este incidente ainda não possui posição.");
+        return;
+      }
+
+      const origin: [number, number] = [
+        incident.longitude,
+        incident.latitude
+      ];
+
+      const startedAt = Date.now();
+      const durationMs = getTripDuration(origin, destination);
+
+      setMessage("Iniciando deslocamento do incidente...");
+
+      const { error } = await supabase
+        .from("incidents")
+        .update({
+          incident_trip_active: true,
+          trip_origin_latitude: origin[1],
+          trip_origin_longitude: origin[0],
+          trip_destination_latitude: destination[1],
+          trip_destination_longitude: destination[0],
+          trip_started_at: new Date(startedAt).toISOString(),
+          trip_duration_ms: durationMs
+        })
+        .eq("id", incidentId);
+
+      if (error) {
+        console.error("Erro ao movimentar incidente:", error);
+        setMessage(`Erro Supabase: ${error.message}`);
+        return;
+      }
+
+      setSelectedIncidentId(null);
+      setSelected(false);
+      setIncidentProgress(0);
+      setMessage("Incidente em deslocamento.");
+    },
+    [isAdmin, incidents, movingIncident]
   );
 
   const selectVan = useCallback(() => {
-    if (!isAdmin || tripRef.current) return;
+    if (!isAdmin || anyMovement) return;
+
+    setSelectedIncidentId(null);
 
     setSelected((current) => !current);
+
     setMessage(
       selected
         ? "Van desmarcada."
         : "Van selecionada. Escolha um estado de destino."
     );
-  }, [isAdmin, selected]);
+  }, [isAdmin, anyMovement, selected]);
+
+  const selectIncident = useCallback((id: string) => {
+    if (!isAdmin || anyMovement) return;
+
+    setSelected(false);
+
+    setSelectedIncidentId((current) =>
+      current === id ? null : id
+    );
+
+    setMessage(
+      selectedIncidentId === id
+        ? "Incidente desmarcado."
+        : "Incidente selecionado. Escolha um estado de destino."
+    );
+  }, [isAdmin, anyMovement, selectedIncidentId]);
+
+  const openDossier = useCallback((code: string) => {
+    router.push(
+      `/incidentes?incidente=${encodeURIComponent(code)}`
+    );
+  }, [router]);
 
   const selectDestination = useCallback(
+    (geography: any) => {
+      if (!isAdmin || anyMovement) return;
+
+      const [longitude, latitude] = geoCentroid(geography);
+
+      if (
+        !Number.isFinite(longitude) ||
+        !Number.isFinite(latitude)
+      ) {
+        return;
+      }
+
+      if (selectedIncidentId) {
+        void startIncidentTrip(selectedIncidentId, [
+          longitude,
+          latitude
+        ]);
+        return;
+      }
+
+      if (selected) {
+        void startTrip([longitude, latitude]);
+      }
+    },
+    [
+      isAdmin,
+      anyMovement,
+      selectedIncidentId,
+      selected,
+      startIncidentTrip,
+      startTrip
+    ]
+  );
+
+  // Carrega usuário, permissões, van, região e incidentes.
+  useEffect(() => {
+    if (!supabase) {
+      setLoading(false);
+      setMessage("Conexão com o Supabase indisponível.");
+      return;
+    }
+
+    let active = true;
+
+    async function initialize() {
+      const { data: userData } =
+        await supabase!.auth.getUser();
+
+      if (!active) return;
+
+      if (!userData.user) {
+        setLoading(false);
+        setMessage("Faça login para acessar o mapa.");
+        return;
+      }
+
+      const { data: role, error: roleError } =
+        await supabase!.rpc("current_user_role");
+
+      if (!active) return;
+
+      const anst selectDestination = useCallback(
     (geography: any) => {
       if (!isAdmin || !selected || tripRef.current) {
         return;
