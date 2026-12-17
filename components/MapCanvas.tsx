@@ -1,3 +1,4 @@
+
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
@@ -32,6 +33,7 @@ type Incident = {
   latitude: number | null;
   longitude: number | null;
   on_us_map: boolean;
+  victims_count: number;
   incident_trip_active: boolean;
   trip_origin_latitude: number | null;
   trip_origin_longitude: number | null;
@@ -573,6 +575,15 @@ export function MapCanvas() {
     Boolean(movingIncident) ||
     movementStartingRef.current;
 
+  // Soma as vítimas de TODOS os incidentes, inclusive os que não aparecem no mapa.
+  const totalVictims = incidents.reduce(
+    (total, incident) => total + Math.max(0, Number(incident.victims_count) || 0),
+    0
+  );
+
+  const victimsLimitReached = totalVictims >= 100;
+  const victimsProgress = Math.min(100, Math.max(0, totalVictims));
+
   const openDossier = useCallback((code: string) => {
     router.push(`/incidentes?incidente=${encodeURIComponent(code)}`);
   }, [router]);
@@ -942,7 +953,6 @@ export function MapCanvas() {
     );
   }, [isAdmin, anyMovement]);
 
-  // Sincronização inicial e atualizações em tempo real do Supabase.
   useEffect(() => {
     const client = supabase;
 
@@ -1005,8 +1015,6 @@ export function MapCanvas() {
       setIncidents(rows);
       setLoading(false);
 
-      // Incidentes americanos ativados pela primeira vez começam no centro dos EUA.
-      // INC-997 é tratado exclusivamente no mapa de Praga.
       if (admin) {
         const unpositioned = rows.filter(item =>
           item.code !== "INC-997" &&
@@ -1129,7 +1137,6 @@ export function MapCanvas() {
     };
   }, [applyOperationState]);
 
-  // Atualização da animação da van e dos incidentes em deslocamento.
   useEffect(() => {
     if (!trip && !movingIncident) return;
 
@@ -1234,6 +1241,112 @@ export function MapCanvas() {
             </button>
           </div>
         )}
+      </div>
+
+      {/* CONTADOR GLOBAL DE VÍTIMAS — SOMA DE TODOS OS INCIDENTES */}
+      <div
+        style={{
+          margin: "10px 0 14px",
+          padding: "13px 16px",
+          background: "#17191a",
+          border: `1px solid ${victimsLimitReached ? "#a71919" : "#514a3c"}`,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8
+          }}
+        >
+          <span
+            style={{
+              color: "#b8a77e",
+              fontSize: 11,
+              letterSpacing: 1.5,
+              fontWeight: "bold"
+            }}
+          >
+            VÍTIMAS TOTAIS
+          </span>
+
+          <span
+            style={{
+              color: victimsLimitReached ? "#e05b50" : "#b8a77e",
+              fontSize: 10,
+              letterSpacing: 1,
+              fontWeight: "bold"
+            }}
+          >
+            {victimsLimitReached
+              ? "LIMITE OPERACIONAL ULTRAPASSADO"
+              : "LIMITE OPERACIONAL: 100"}
+          </span>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            gap: 5
+          }}
+        >
+          <strong
+            style={{
+              fontSize: 32,
+              lineHeight: 1.1,
+              color: victimsLimitReached ? "#e04438" : "#e8d6aa",
+              fontVariantNumeric: "tabular-nums"
+            }}
+          >
+            {totalVictims.toLocaleString("pt-BR")}
+          </strong>
+
+          <span
+            style={{
+              color: "#999",
+              fontSize: 16
+            }}
+          >
+            / 100
+          </span>
+        </div>
+
+        <div
+          style={{
+            width: "100%",
+            height: 7,
+            background: "#343434",
+            borderRadius: 5,
+            overflow: "hidden"
+          }}
+        >
+          <div
+            style={{
+              height: "100%",
+              width: `${victimsProgress}%`,
+              background: victimsLimitReached ? "#e04438" : "#a71919",
+              transition: "width .3s ease"
+            }}
+          />
+        </div>
+
+        <span
+          style={{
+            color: victimsLimitReached ? "#e05b50" : "#92918a",
+            fontSize: 10,
+            letterSpacing: 0.5
+          }}
+        >
+          {victimsLimitReached
+            ? `${(totalVictims - 100).toLocaleString("pt-BR")} vítima(s) acima do limite estabelecido pela AUSC.`
+            : `${(100 - totalVictims).toLocaleString("pt-BR")} vítima(s) até o limite operacional.`}
+        </span>
       </div>
 
       {message && (
