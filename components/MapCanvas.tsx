@@ -202,9 +202,7 @@ if (!active) return;
 
 setIsAdmin(!roleError && role === "admin");
 
-console.log("USUÁRIO:", user.id);
-console.log("PERFIL:", profile);
-console.log("ERRO AO BUSCAR PERFIL:", profileError);
+
 
       if (!active) return;
 
