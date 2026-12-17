@@ -1,4 +1,3 @@
-
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
@@ -129,34 +128,72 @@ const GeographyLayer = memo(function GeographyLayer({
   moving: boolean;
   onStateClick: (geography: any) => void;
 }) {
+  const { projection } = useMapContext();
+
   return (
     <Geographies geography={GEO_URL}>
-      {({ geographies }: { geographies: any[] }) => geographies.map((geo: any) => (
-        <Geography
-          key={geo.rsmKey}
-          geography={geo}
-          onClick={() => onStateClick(geo)}
-          style={{
-            default: {
-              fill: "#e5d39f",
-              stroke: "#927f57",
-              strokeWidth: 0.7,
-              outline: "none",
-              cursor: isAdmin && selected && !moving ? "crosshair" : "default"
-            },
-            hover: {
-              fill: "#eadcaf",
-              stroke: "#927f57",
-              strokeWidth: 0.7,
-              outline: "none"
-            },
-            pressed: {
-              fill: "#d9c28a",
-              outline: "none"
-            }
-          }}
-        />
-      ))}
+      {({ geographies }: { geographies: any[] }) => geographies.map((geo: any) => {
+        const stateName = geo.properties?.name ?? "";
+        const centroid = geoCentroid(geo) as [number, number];
+        const labelPoint = projection(centroid);
+
+        const labelWidth =
+          stateName.length > 12
+            ? 38
+            : stateName.length > 8
+              ? 31
+              : undefined;
+
+        return (
+          <g key={geo.rsmKey}>
+            <Geography
+              geography={geo}
+              onClick={() => onStateClick(geo)}
+              style={{
+                default: {
+                  fill: "#e5d39f",
+                  stroke: "#927f57",
+                  strokeWidth: 0.7,
+                  outline: "none",
+                  cursor: isAdmin && selected && !moving ? "crosshair" : "default"
+                },
+                hover: {
+                  fill: "#eadcaf",
+                  stroke: "#927f57",
+                  strokeWidth: 0.7,
+                  outline: "none"
+                },
+                pressed: {
+                  fill: "#d9c28a",
+                  outline: "none"
+                }
+              }}
+            />
+
+            {labelPoint && stateName && (
+              <text
+                x={labelPoint[0]}
+                y={labelPoint[1]}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill="#423923"
+                stroke="#f1e4bd"
+                strokeWidth={1.5}
+                paintOrder="stroke"
+                fontSize={6.5}
+                fontWeight="bold"
+                letterSpacing={0.1}
+                textLength={labelWidth}
+                lengthAdjust="spacingAndGlyphs"
+                pointerEvents="none"
+                style={{ userSelect: "none" }}
+              >
+                {stateName.toUpperCase()}
+              </text>
+            )}
+          </g>
+        );
+      })}
     </Geographies>
   );
 });
@@ -343,12 +380,17 @@ function MapContents({
                   fill="#a71919"
                   stroke="#f2d0c0"
                   strokeWidth={2}
-                  style={{ cursor: isAdmin ? "pointer" : "default" }}
+                  style={{ cursor: "pointer" }}
                   onClick={event => {
                     event.stopPropagation();
-                    if (incident.incident_trip_active) return;
-                    if (isAdmin) onSelectIncident(incident.id);
-                    else onOpenDossier(incident.code);
+
+                    if (isAdmin) {
+                      if (!incident.incident_trip_active) {
+                        onSelectIncident(incident.id);
+                      }
+                    } else {
+                      onOpenDossier(incident.code);
+                    }
                   }}
                 />
 
