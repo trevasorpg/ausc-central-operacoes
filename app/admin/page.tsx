@@ -329,7 +329,7 @@ export default function AdminPage() {
 
     const { data: userData } = await supabase.auth.getUser();
 
-    const { error } = await supabase
+    const { error: attackError } = await supabase
       .from("theatre_attacks")
       .insert({
         theatre_id: newAttackTheatre,
@@ -339,14 +339,71 @@ export default function AdminPage() {
         alarm_active: false
       });
 
-    if (error) {
-      setNotice("Falha ao registrar ataque: " + error.message);
+    if (attackError) {
+      setNotice("Falha ao registrar ataque: " + attackError.message);
       return;
     }
 
+    // REVELAÇÃO AUTOMÁTICA DA INC-333 NO MAPA
+    const { data: incident333, error: incidentLookupError } = await supabase
+      .from("incidents")
+      .select("id,latitude,longitude")
+      .eq("code", "INC-333")
+      .maybeSingle();
+
+    if (incidentLookupError) {
+      setNotice(
+        "Ataque registrado, mas não foi possível localizar a INC-333: " +
+        incidentLookupError.message
+      );
+      await loadTheatreData();
+      return;
+    }
+
+    if (!incident333) {
+      setNotice(
+        "Ataque registrado, mas a ficha INC-333 não foi encontrada no banco."
+      );
+      await loadTheatreData();
+      return;
+    }
+
+    const latitude = incident333.latitude ?? 39.5;
+    const longitude = incident333.longitude ?? -98.35;
+
+    const { error: revealError } = await supabase
+      .from("incidents")
+      .update({
+        on_us_map: true,
+        latitude,
+        longitude,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", incident333.id);
+
+    if (revealError) {
+      setNotice(
+        "Ataque registrado, mas houve falha ao revelar a INC-333: " +
+        revealError.message
+      );
+      await loadTheatreData();
+      return;
+    }
+
+    setIncidents((old) =>
+      old.map((incident) =>
+        incident.id === incident333.id
+          ? { ...incident, latitude, longitude }
+          : incident
+      )
+    );
+
     setNewAttackTheatre("");
     setNewAttackDescription("");
-    setNotice("Ataque registrado. O alarme ainda não foi acionado.");
+    setNotice(
+      "Invasão registrada. INC-333 revelada no mapa. O alarme ainda não foi acionado."
+    );
+
     await loadTheatreData();
   }
 
@@ -621,8 +678,9 @@ export default function AdminPage() {
 
         <article className="admin-card">
           <p>
-            O registro de um ataque não aciona automaticamente o alarme.
-            O acionamento será uma decisão manual da administração.
+            O registro de uma invasão da INC-333 revela automaticamente
+            o incidente no mapa. O alarme continua sendo acionado
+            manualmente pela administração.
           </p>
 
           <label>
