@@ -91,6 +91,18 @@ const buttonStyle: CSSProperties = {
   borderRadius: 3
 };
 
+function describeError(error: {
+  message: string;
+  code?: string;
+  details?: string;
+}) {
+  return [
+    error.message,
+    error.code ? `Código: ${error.code}` : "",
+    error.details || ""
+  ].filter(Boolean).join(" | ");
+}
+
 export default function IncidentesPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -113,19 +125,44 @@ export default function IncidentesPage() {
       return;
     }
 
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+
+    if (sessionError) {
+      setMessage(
+        "Erro ao verificar a sessão: " + sessionError.message
+      );
+      setLoading(false);
+      return;
+    }
+
+    if (!sessionData.session) {
+      setIncidents([]);
+      setMessage(
+        "Nenhuma sessão autenticada foi encontrada. Entre na sua conta para visualizar os incidentes."
+      );
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase
       .from("incidents")
       .select("*")
       .order("updated_at", { ascending: false });
 
     if (error) {
-      console.error(error);
-      setMessage("Não foi possível carregar os incidentes.");
+      console.error("Erro ao carregar incidentes:", error);
+      setIncidents([]);
+      setMessage(
+        "Não foi possível carregar os incidentes. " +
+        describeError(error)
+      );
       setLoading(false);
       return;
     }
 
     setIncidents((data ?? []) as Incident[]);
+    setMessage("");
     setLoading(false);
   }, []);
 
@@ -141,15 +178,36 @@ export default function IncidentesPage() {
     let channel: ReturnType<typeof client.channel> | null = null;
 
     async function initialize() {
-      const { data: sessionData } = await client.auth.getSession();
+      const { data: sessionData, error: sessionError } =
+        await client.auth.getSession();
 
       if (!active) return;
 
-      if (sessionData.session) {
-        const { data: role } = await client.rpc("current_user_role");
+      if (sessionError) {
+        setMessage(
+          "Erro ao verificar a sessão: " + sessionError.message
+        );
+        setLoading(false);
+        return;
+      }
 
-        if (!active) return;
+      if (!sessionData.session) {
+        setMessage(
+          "Nenhuma sessão autenticada foi encontrada. Entre na sua conta para visualizar os incidentes."
+        );
+        setLoading(false);
+        return;
+      }
 
+      const { data: role, error: roleError } =
+        await client.rpc("current_user_role");
+
+      if (!active) return;
+
+      if (roleError) {
+        console.error("Erro ao verificar o perfil:", roleError);
+        setIsAdmin(false);
+      } else {
         setIsAdmin(role === "admin");
       }
 
@@ -161,10 +219,15 @@ export default function IncidentesPage() {
       if (!active) return;
 
       if (error) {
-        setMessage("Erro ao carregar os arquivos de incidentes.");
-        console.error(error);
+        console.error("Erro ao carregar incidentes:", error);
+        setIncidents([]);
+        setMessage(
+          "Erro ao carregar os arquivos de incidentes. " +
+          describeError(error)
+        );
       } else {
         setIncidents((data ?? []) as Incident[]);
+        setMessage("");
       }
 
       setLoading(false);
@@ -218,7 +281,10 @@ export default function IncidentesPage() {
       .order("created_at", { ascending: true });
 
     if (error) {
-      console.error(error);
+      console.error("Erro ao carregar anotações:", error);
+      setMessage(
+        "Erro ao carregar anotações: " + describeError(error)
+      );
     } else {
       setNotes((data ?? []) as Note[]);
     }
@@ -229,6 +295,7 @@ export default function IncidentesPage() {
   const openDossier = (incident: Incident) => {
     setSelected(incident);
     setNewNote("");
+    setNotes([]);
     void loadNotes(incident.id);
   };
 
@@ -328,7 +395,7 @@ export default function IncidentesPage() {
     if (error) {
       console.error(error);
       setMessage(
-        "Erro ao salvar. Verifique as permissões e os campos do banco de dados."
+        "Erro ao salvar: " + describeError(error)
       );
       return;
     }
@@ -353,7 +420,7 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error(error);
-      setMessage("Não foi possível alterar a visibilidade.");
+      setMessage("Não foi possível alterar a visibilidade: " + describeError(error));
       return;
     }
 
@@ -377,7 +444,7 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error(error);
-      setMessage("Não foi possível atualizar a captura.");
+      setMessage("Não foi possível atualizar a captura: " + describeError(error));
       return;
     }
 
@@ -396,7 +463,7 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error(error);
-      setMessage("Não foi possível adicionar a anotação.");
+      setMessage("Não foi possível adicionar a anotação: " + describeError(error));
       return;
     }
 
@@ -447,7 +514,8 @@ export default function IncidentesPage() {
           margin: "15px 0",
           background: "#29251e",
           border: "1px solid #756343",
-          color: "#e8d6aa"
+          color: "#e8d6aa",
+          overflowWrap: "anywhere"
         }}>
           {message}
         </div>
