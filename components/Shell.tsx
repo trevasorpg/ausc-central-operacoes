@@ -9,6 +9,7 @@ import {
   Map,
   FolderLock,
   RadioTower,
+  Shield,
   Wifi,
   LogOut,
   Volume2,
@@ -28,6 +29,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [userRole, setUserRole] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
@@ -35,7 +37,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const audioContextRef = useRef<AudioContext | null>(null);
 
-  // Verifica a sessão e acompanha alterações na autenticação.
+  // Verifica a sessão e identifica a função do usuário.
   useEffect(() => {
     if (!supabase) {
       setAuthChecked(true);
@@ -45,22 +47,70 @@ export function Shell({ children }: { children: React.ReactNode }) {
     const client = supabase;
     let cancelled = false;
 
-    client.auth.getSession().then(({ data, error }) => {
-      if (cancelled) return;
+    async function updateAuthentication(session: any) {
+      if (!session) {
+        setIsAuthenticated(false);
+        setUserRole(null);
+        setAuthChecked(true);
+        return;
+      }
 
+      setIsAuthenticated(true);
+
+      try {
+        const { data: role, error } = await client.rpc(
+          "current_user_role"
+        );
+
+        if (cancelled) return;
+
+        if (error) {
+          console.error("Erro ao identificar função do usuário:", error);
+          setUserRole(null);
+        } else {
+          setUserRole(role);
+        }
+      } catch (error) {
+        console.error("Erro ao verificar função:", error);
+
+        if (!cancelled) {
+          setUserRole(null);
+        }
+      }
+
+      if (!cancelled) {
+        setAuthChecked(true);
+      }
+    }
+
+    client.auth.getSession().then(({ data, error }) => {
       if (error) {
         console.error("Erro ao verificar sessão:", error);
       }
 
-      setIsAuthenticated(!!data.session);
-      setAuthChecked(true);
+      if (!cancelled) {
+        updateAuthentication(data.session);
+      }
     });
 
     const {
       data: { subscription }
     } = client.auth.onAuthStateChange((_event, session) => {
-      setIsAuthenticated(!!session);
-      setAuthChecked(true);
+      if (!session) {
+        setIsAuthenticated(false);
+        setUserRole(null);
+        setAuthChecked(true);
+        return;
+      }
+
+      setIsAuthenticated(true);
+
+      // A consulta de função é feita fora do callback de autenticação.
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          updateAuthentication(session);
+        }
+      });
     });
 
     return () => {
@@ -212,6 +262,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
 
     setIsAuthenticated(false);
+    setUserRole(null);
     setSoundEnabled(false);
 
     router.replace("/login");
@@ -221,6 +272,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const showNavigation = isAuthenticated && path !== "/login";
+  const isAdmin = userRole === "admin";
 
   return (
     <div className="app-shell">
@@ -240,6 +292,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <div className="brand-title">
               AMERICAN UNIT OF SUPERNATURAL CONTAINMENT
             </div>
+
             <div className="brand-sub">
               CENTRAL DE OPERAÇÕES <span>·</span> TOP SECRET // RESTRICTED ACCESS
             </div>
@@ -272,6 +325,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
 
+          {isAdmin && (
+            <Link
+              href="/admin"
+              className={
+                path.startsWith("/admin")
+                  ? "nav-link admin-link active"
+                  : "nav-link admin-link"
+              }
+            >
+              <Shield size={16} />
+              PAINEL ADMINISTRATIVO
+            </Link>
+          )}
+
           <button
             type="button"
             className="nav-link"
@@ -287,7 +354,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
             ) : (
               <VolumeX size={16} />
             )}
-            {soundEnabled ? "SOM ATIVADO" : "ATIVAR SOM DE EMERGÊNCIA"}
+
+            {soundEnabled
+              ? "SOM ATIVADO"
+              : "ATIVAR SOM DE EMERGÊNCIA"}
           </button>
 
           <button
