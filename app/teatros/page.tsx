@@ -119,9 +119,9 @@ export default function TeatrosPage() {
       )
       .subscribe();
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
+return () => {
+  supabase?.removeChannel(channel);
+};
   }, [loadData]);
 
   async function requestWatch(theatre: Theatre) {
