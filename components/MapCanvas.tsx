@@ -206,7 +206,7 @@ setIsAdmin(!roleError && role === "admin");
 
       if (!active) return;
 
-      const admin = profile?.role === "admin";
+      const admin = !roleError && role === "admin";
       setIsAdmin(admin);
 
       const { data: state, error } = await supabase!
