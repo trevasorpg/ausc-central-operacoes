@@ -51,7 +51,7 @@ type OperationState = {
   van_trip_destination_latitude: number | null;
   van_trip_destination_longitude: number | null;
   van_trip_started_at: string | null;
-  van_trip_duration_ms: number | null;
+  van_trip_duration_ms: number | 0;
   map_region: string | null;
 };
 
