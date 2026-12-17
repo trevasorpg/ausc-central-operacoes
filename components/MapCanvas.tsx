@@ -787,7 +787,55 @@ export function MapCanvas() {
 
       movementStartingRef.current = true;
 
+      
       const origin: [number, number] = [
         incident.longitude,
         incident.latitude
       ];
+
+      const startedAt = Date.now();
+      const durationMs = getTripDuration(origin, destination);
+
+      movementStartingRef.current = true;
+
+      const tripData = {
+        incident_trip_active: true,
+        trip_origin_latitude: origin[1],
+        trip_origin_longitude: origin[0],
+        trip_destination_latitude: destination[1],
+        trip_destination_longitude: destination[0],
+        trip_started_at: new Date(startedAt).toISOString(),
+        trip_duration_ms: durationMs
+      };
+
+      const { error } = await supabase
+        .from("incidents")
+        .update(tripData)
+        .eq("id", incidentId);
+
+      if (error) {
+        console.error("Erro ao movimentar incidente:", error);
+        movementStartingRef.current = false;
+        setMessage(`Erro Supabase: ${error.message}`);
+        return;
+      }
+
+      finishedIncidentRef.current = null;
+
+      setIncidents((current) =>
+        current.map((item) =>
+          item.id === incidentId
+            ? { ...item, ...tripData }
+            : item
+        )
+      );
+
+      setSelectedIncidentId(null);
+      setSelected(false);
+      setIncidentProgress(0);
+      setMessage("Incidente em deslocamento.");
+
+      movementStartingRef.current = false;
+    },
+    [isAdmin, incidents, movingIncident]
+  );
