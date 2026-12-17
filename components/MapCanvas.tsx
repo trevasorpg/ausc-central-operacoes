@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+
 import {
   ComposableMap,
   Geographies,
@@ -16,6 +17,38 @@ const GEO_URL =
   "https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json";
 
 const INITIAL_POSITION: [number, number] = [-98.35, 39.5];
+
+// Camada geográfica separada para evitar redesenhar os estados
+// sempre que a van se movimentar.
+const GeographyLayer = memo(function GeographyLayer() {
+  return (
+    <Geographies geography={GEO_URL}>
+      {({ geographies }: { geographies: any[] }) =>
+        geographies.map((geo: any) => (
+          <Geography
+            key={geo.rsmKey}
+            geography={geo}
+            style={{
+              default: {
+                fill: "#e5d39f",
+                stroke: "#927f57",
+                outline: "none"
+              },
+              hover: {
+                fill: "#eadcaf",
+                outline: "none"
+              },
+              pressed: {
+                fill: "#d9c28a",
+                outline: "none"
+              }
+            }}
+          />
+        ))
+      }
+    </Geographies>
+  );
+});
 
 type MapContentsProps = {
   position: [number, number];
@@ -39,6 +72,7 @@ function MapContents({
     if (!dragging.current) return;
 
     const svg = event.currentTarget.ownerSVGElement;
+
     if (!svg || !projection.invert) return;
 
     const point = svg.createSVGPoint();
@@ -46,9 +80,11 @@ function MapContents({
     point.y = event.clientY;
 
     const matrix = svg.getScreenCTM();
+
     if (!matrix) return;
 
     const svgPoint = point.matrixTransform(matrix.inverse());
+
     const coordinates = projection.invert([
       svgPoint.x,
       svgPoint.y
@@ -63,7 +99,9 @@ function MapContents({
       longitude > 180 ||
       latitude < -90 ||
       latitude > 90
-    ) return;
+    ) {
+      return;
+    }
 
     onPositionChange([longitude, latitude]);
   }
@@ -81,31 +119,7 @@ function MapContents({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      <Geographies geography={GEO_URL}>
-        {({ geographies }: { geographies: any[] }) =>
-          geographies.map((geo: any) => (
-            <Geography
-              key={geo.rsmKey}
-              geography={geo}
-              style={{
-                default: {
-                  fill: "#e5d39f",
-                  stroke: "#927f57",
-                  outline: "none"
-                },
-                hover: {
-                  fill: "#eadcaf",
-                  outline: "none"
-                },
-                pressed: {
-                  fill: "#d9c28a",
-                  outline: "none"
-                }
-              }}
-            />
-          ))
-        }
-      </Geographies>
+      <GeographyLayer />
 
       <Marker
         coordinates={position}
@@ -124,33 +138,34 @@ function MapContents({
         }}
       >
         <image
-  href="/file_000000007118820e9eb1912e2402efc3.png"
-  x="-35"
-  y="-20"
-  width="70"
-  height="40"
-  preserveAspectRatio="xMidYMid meet"
-  style={{
-    pointerEvents: "all",
-    touchAction: "none",
-    userSelect: "none",
-    cursor: isAdmin ? "grab" : "default"
-  }}
-  onPointerDown={(event) => {
-    if (!isAdmin) return;
+          href="/file_000000007118820e9eb1912e2402efc3.png"
+          x="-35"
+          y="-20"
+          width="70"
+          height="40"
+          preserveAspectRatio="xMidYMid meet"
+          style={{
+            pointerEvents: "all",
+            touchAction: "none",
+            userSelect: "none",
+            cursor: isAdmin ? "grab" : "default"
+          }}
+          onPointerDown={(event) => {
+            if (!isAdmin) return;
 
-    event.preventDefault();
-    event.stopPropagation();
+            event.preventDefault();
+            event.stopPropagation();
 
-    dragging.current = true;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }}
-  onTouchStart={(event) => {
-    if (!isAdmin) return;
-    event.preventDefault();
-    dragging.current = true;
-  }}
-/>
+            dragging.current = true;
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onTouchStart={(event) => {
+            if (!isAdmin) return;
+
+            event.preventDefault();
+            dragging.current = true;
+          }}
+        />
       </Marker>
     </g>
   );
@@ -164,7 +179,8 @@ export function MapCanvas() {
   const [loading, setLoading] = useState(true);
 
   const positionRef = useRef<[number, number]>(INITIAL_POSITION);
-const markerRef = useRef<SVGGElement | null>(null);
+  const frameRef = useRef<number | null>(null);
+
   const savePosition = useCallback(async () => {
     if (!supabase || !isAdmin) return;
 
@@ -183,13 +199,29 @@ const markerRef = useRef<SVGGElement | null>(null);
     }
   }, [isAdmin]);
 
+  // Atualiza a posição no máximo uma vez por quadro.
   const changePosition = useCallback(
     (newPosition: [number, number]) => {
       positionRef.current = newPosition;
-      setPosition(newPosition);
+
+      if (frameRef.current !== null) return;
+
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = null;
+        setPosition(positionRef.current);
+      });
     },
     []
   );
+
+  // Limpa uma atualização pendente ao desmontar o componente.
+  useEffect(() => {
+    return () => {
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -209,16 +241,10 @@ const markerRef = useRef<SVGGElement | null>(null);
       }
 
       const { data: role, error: roleError } =
-  await supabase!.rpc("current_user_role");
+        await supabase!.rpc("current_user_role");
 
-console.log("FUNÇÃO NO MAPA:", role);
-console.log("ERRO DA FUNÇÃO:", roleError);
-
-if (!active) return;
-
-setIsAdmin(!roleError && role === "admin");
-
-
+      console.log("FUNÇÃO NO MAPA:", role);
+      console.log("ERRO DA FUNÇÃO:", roleError);
 
       if (!active) return;
 
@@ -246,7 +272,9 @@ setIsAdmin(!roleError && role === "admin");
         }
       }
 
-      setLoading(false);
+      if (active) {
+        setLoading(false);
+      }
     }
 
     initialize();
