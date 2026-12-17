@@ -124,16 +124,33 @@ function MapContents({
         }}
       >
         <image
-          href="/file_000000007118820e9eb1912e2402efc3.png"
-          x="-35"
-          y="-20"
-          width="70"
-          height="40"
-          preserveAspectRatio="xMidYMid meet"
-          style={{
-            pointerEvents: "none",
-            userSelect: "none"
-          }}
+  href="/file_000000007118820e9eb1912e2402efc3.png"
+  x="-35"
+  y="-20"
+  width="70"
+  height="40"
+  preserveAspectRatio="xMidYMid meet"
+  style={{
+    pointerEvents: "all",
+    touchAction: "none",
+    userSelect: "none",
+    cursor: isAdmin ? "grab" : "default"
+  }}
+  onPointerDown={(event) => {
+    if (!isAdmin) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    dragging.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }}
+  onTouchStart={(event) => {
+    if (!isAdmin) return;
+    event.preventDefault();
+    dragging.current = true;
+  }}
+/>
         />
       </Marker>
     </g>
