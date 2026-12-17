@@ -55,6 +55,7 @@ export default function AdminPage() {
   const [theatres, setTheatres] = useState<Theatre[]>([]);
   const [requests, setRequests] = useState<WatchRequest[]>([]);
   const [attacks, setAttacks] = useState<Attack[]>([]);
+  const [deletingAttack, setDeletingAttack] = useState("");
 
   const [newAttackTheatre, setNewAttackTheatre] = useState("");
   const [newAttackDescription, setNewAttackDescription] = useState("");
@@ -329,7 +330,6 @@ export default function AdminPage() {
       return;
     }
 
-    // BUSCAR AS COORDENADAS DO TEATRO SELECIONADO
     const { data: theatre, error: theatreError } = await supabase
       .from("theatres")
       .select("id,name,latitude,longitude")
@@ -351,7 +351,6 @@ export default function AdminPage() {
       return;
     }
 
-    // LOCALIZAR A FICHA ORIGINAL DA INC-333
     const { data: incident333, error: incidentLookupError } =
       await supabase
         .from("incidents")
@@ -369,7 +368,6 @@ export default function AdminPage() {
 
     const { data: userData } = await supabase.auth.getUser();
 
-    // REGISTRAR A INVASÃO
     const { error: attackError } = await supabase
       .from("theatre_attacks")
       .insert({
@@ -385,7 +383,6 @@ export default function AdminPage() {
       return;
     }
 
-    // POSICIONAR E REVELAR A INC-333 NO TEATRO INVADIDO
     const { error: revealError } = await supabase
       .from("incidents")
       .update({
@@ -490,6 +487,42 @@ export default function AdminPage() {
     }
 
     setNotice("Ocorrência marcada como resolvida e alarme desativado.");
+    await loadTheatreData();
+  }
+
+  // EXCLUIR REGISTRO DE ATAQUE
+  async function deleteAttack(attack: Attack) {
+    if (!supabase || deletingAttack) return;
+
+    const confirmed = window.confirm(
+      `Tem certeza de que deseja EXCLUIR PERMANENTEMENTE o registro de ataque em ${theatreName(attack.theatre_id)}?\n\nEsta ação não poderá ser desfeita.`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingAttack(attack.id);
+    setNotice("");
+
+    const { error } = await supabase
+      .from("theatre_attacks")
+      .delete()
+      .eq("id", attack.id);
+
+    setDeletingAttack("");
+
+    if (error) {
+      setNotice("Falha ao excluir registro: " + error.message);
+      return;
+    }
+
+    setAttacks((old) =>
+      old.filter((item) => item.id !== attack.id)
+    );
+
+    setNotice(
+      "Registro de ataque excluído permanentemente. O dossiê e a posição da INC-333 foram preservados."
+    );
+
     await loadTheatreData();
   }
 
@@ -815,6 +848,21 @@ export default function AdminPage() {
                     </button>
                   </>
                 )}
+
+                <button
+                  className="primary-action"
+                  style={{
+                    marginTop: 8,
+                    background: "#8b2525",
+                    borderColor: "#b83232"
+                  }}
+                  onClick={() => deleteAttack(attack)}
+                  disabled={deletingAttack === attack.id || deletingAttack !== ""}
+                >
+                  {deletingAttack === attack.id
+                    ? "EXCLUINDO..."
+                    : "EXCLUIR REGISTRO"}
+                </button>
               </article>
             ))}
           </div>
