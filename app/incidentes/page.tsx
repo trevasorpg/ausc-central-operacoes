@@ -260,6 +260,7 @@ export default function IncidentesPage() {
   const [lightboxUrl, setLightboxUrl] = useState("");
 
   const [manualVictims, setManualVictims] = useState("");
+  const [victimsToRemove, setVictimsToRemove] = useState("");
   const [savingVictims, setSavingVictims] = useState(false);
 
   const openedQueryCode = useRef<string | null>(null);
@@ -511,6 +512,7 @@ export default function IncidentesPage() {
     setNotes([]);
     setGallery([]);
     setManualVictims("");
+    setVictimsToRemove("");
     void loadNotes(incident.id);
     void loadGallery(incident.id);
   }, [loadNotes, loadGallery]);
@@ -650,7 +652,11 @@ export default function IncidentesPage() {
     };
 
     let savedIncident: Incident | null = null;
-    let saveError: { message: string; code?: string; details?: string } | null = null;
+    let saveError: {
+      message: string;
+      code?: string;
+      details?: string;
+    } | null = null;
 
     if (editing) {
       const result = await supabase
@@ -680,7 +686,12 @@ export default function IncidentesPage() {
 
     if (saveError || !savedIncident) {
       setSaving(false);
-      setMessage("Erro ao salvar: " + (saveError ? describeError(saveError) : "Registro não retornado."));
+      setMessage(
+        "Erro ao salvar: " +
+        (saveError
+          ? describeError(saveError)
+          : "Registro não retornado.")
+      );
       return;
     }
 
@@ -688,7 +699,10 @@ export default function IncidentesPage() {
       try {
         await uploadPrimaryImage(savedIncident.id, primaryImageFile);
       } catch (error) {
-        const detail = error instanceof Error ? error.message : "Erro desconhecido.";
+        const detail = error instanceof Error
+          ? error.message
+          : "Erro desconhecido.";
+
         setSaving(false);
         setMessage(
           "O dossiê foi salvo, mas houve falha no upload da fotografia: " + detail
@@ -720,7 +734,9 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error(error);
-      setMessage("Não foi possível alterar a visibilidade: " + describeError(error));
+      setMessage(
+        "Não foi possível alterar a visibilidade: " + describeError(error)
+      );
       return;
     }
 
@@ -744,7 +760,9 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error(error);
-      setMessage("Não foi possível atualizar a captura: " + describeError(error));
+      setMessage(
+        "Não foi possível atualizar a captura: " + describeError(error)
+      );
       return;
     }
 
@@ -785,7 +803,9 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error("Erro ao registrar vítimas:", error);
-      setMessage("Não foi possível registrar as vítimas: " + describeError(error));
+      setMessage(
+        "Não foi possível registrar as vítimas: " + describeError(error)
+      );
       return;
     }
 
@@ -843,6 +863,78 @@ export default function IncidentesPage() {
     setManualVictims("");
   };
 
+  // Retira uma quantidade informada pelo administrador.
+  // O contador nunca poderá ficar abaixo de zero.
+  const removeVictims = async () => {
+    if (!supabase || !isAdmin || !selected || savingVictims) return;
+
+    const amount = Number(victimsToRemove);
+
+    if (
+      !victimsToRemove.trim() ||
+      !Number.isInteger(amount) ||
+      amount < 1
+    ) {
+      setMessage("Digite uma quantidade inteira maior que zero.");
+      return;
+    }
+
+    const currentCount = Math.max(
+      0,
+      Number(selected.victims_count) || 0
+    );
+
+    if (currentCount === 0) {
+      setMessage(
+        "Este Incidente não possui mortes registradas para retirar."
+      );
+      return;
+    }
+
+    const actualRemoved = Math.min(amount, currentCount);
+    const newCount = currentCount - actualRemoved;
+
+    setSavingVictims(true);
+    setMessage("");
+
+    const { data, error } = await supabase
+      .from("incidents")
+      .update({
+        victims_count: newCount,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", selected.id)
+      .select("*")
+      .single();
+
+    setSavingVictims(false);
+
+    if (error) {
+      console.error("Erro ao retirar mortes:", error);
+      setMessage(
+        "Não foi possível retirar as mortes: " + describeError(error)
+      );
+      return;
+    }
+
+    const updatedIncident = {
+      ...selected,
+      ...(data as Incident),
+      victims_count: newCount
+    };
+
+    setIncidents(current => current.map(item =>
+      item.id === selected.id ? updatedIncident : item
+    ));
+
+    setSelected(updatedIncident);
+    setVictimsToRemove("");
+
+    setMessage(
+      `${actualRemoved} morte(s) retirada(s). Total atual deste Incidente: ${newCount}.`
+    );
+  };
+
   const addNote = async () => {
     if (!supabase || !selected || !newNote.trim()) return;
 
@@ -855,7 +947,9 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error(error);
-      setMessage("Não foi possível adicionar a anotação: " + describeError(error));
+      setMessage(
+        "Não foi possível adicionar a anotação: " + describeError(error)
+      );
       return;
     }
 
@@ -959,7 +1053,9 @@ export default function IncidentesPage() {
 
     if (storageError) {
       setDeletingPhoto("");
-      setMessage("Não foi possível excluir o arquivo: " + storageError.message);
+      setMessage(
+        "Não foi possível excluir o arquivo: " + storageError.message
+      );
       return;
     }
 
@@ -1567,6 +1663,43 @@ export default function IncidentesPage() {
                       onClick={() => void addManualVictims()}
                     >
                       ADICIONAR
+                    </button>
+                  </div>
+
+                  <label style={labelStyle}>
+                    RETIRAR MORTES REGISTRADAS
+                  </label>
+
+                  <div style={{
+                    display: "flex",
+                    gap: 8,
+                    flexWrap: "wrap"
+                  }}>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={victimsToRemove}
+                      onChange={event => setVictimsToRemove(event.target.value)}
+                      placeholder="Quantidade de mortes a retirar"
+                      style={{
+                        ...inputStyle,
+                        flex: "1 1 150px",
+                        minWidth: 0
+                      }}
+                    />
+
+                    <button
+                      style={{
+                        ...buttonStyle,
+                        color: "#e5a09a",
+                        borderColor: "#8b3838",
+                        opacity: savingVictims ? 0.5 : 1
+                      }}
+                      disabled={savingVictims}
+                      onClick={() => void removeVictims()}
+                    >
+                      {savingVictims ? "ATUALIZANDO..." : "RETIRAR MORTES"}
                     </button>
                   </div>
                 </div>
