@@ -34,6 +34,8 @@ export function LoginForm() {
   const [storageLoaded, setStorageLoaded] = useState(false);
 
   const [agentLoading, setAgentLoading] = useState(false);
+  const [agentConfirmed, setAgentConfirmed] = useState(false);
+
   const [progress, setProgress] = useState(0);
   const [loadingMessage, setLoadingMessage] = useState(
     loadingSteps[0].message
@@ -112,7 +114,7 @@ export function LoginForm() {
     };
   }, [router]);
 
-  // Executa o carregamento rápido em etapas, com saltos de porcentagem.
+  // Executa o carregamento do primeiro acesso do Agente.
   useEffect(() => {
     if (!agentLoading) return;
 
@@ -136,11 +138,9 @@ export function LoginForm() {
             );
           }
 
-          setTimeout(() => {
-            setAgentLoading(false);
-            router.replace("/mapa");
-            router.refresh();
-          }, 350);
+          // Encerra o carregamento e apresenta a confirmação.
+          setAgentLoading(false);
+          setAgentConfirmed(true);
         }
       }, loadingDelays[index]);
 
@@ -150,7 +150,20 @@ export function LoginForm() {
     return () => {
       timers.forEach(clearTimeout);
     };
-  }, [agentLoading, router]);
+  }, [agentLoading]);
+
+  // Mantém a tela de confirmação durante 6 segundos.
+  useEffect(() => {
+    if (!agentConfirmed) return;
+
+    const timer = setTimeout(() => {
+      setAgentConfirmed(false);
+      router.replace("/mapa");
+      router.refresh();
+    }, 6000);
+
+    return () => clearTimeout(timer);
+  }, [agentConfirmed, router]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -274,7 +287,278 @@ export function LoginForm() {
     );
   }
 
-  // Tela de confirmação do primeiro acesso do Agente.
+  // Tela de confirmação após o primeiro carregamento.
+  if (agentConfirmed) {
+    return (
+      <div className="agent-confirmed-screen">
+        <div className="agent-confirmed-content">
+
+          <div className="confirmation-header">
+            <span className="confirmation-indicator" />
+            AUSC // AUTHENTICATION SYSTEM
+          </div>
+
+          <div className="confirmation-classification">
+            CLASSIFIED SYSTEM — LEVEL 04
+          </div>
+
+          <div className="confirmation-icon">
+            <span>✓</span>
+          </div>
+
+          <h2>AGENTE CONFIRMADO</h2>
+
+          <p className="confirmation-description">
+            IDENTIDADE VALIDADA COM SUCESSO.
+            <br />
+            ACESSO AO SISTEMA AUSC AUTORIZADO.
+          </p>
+
+          <div className="confirmation-divider" />
+
+          <div className="confirmation-details">
+            <div>
+              <span>STATUS DA IDENTIDADE</span>
+              <strong>VERIFICADA</strong>
+            </div>
+
+            <div>
+              <span>NÍVEL DE AUTORIZAÇÃO</span>
+              <strong>LEVEL 04</strong>
+            </div>
+
+            <div>
+              <span>STATUS DO SISTEMA</span>
+              <strong>ACESSO LIBERADO</strong>
+            </div>
+          </div>
+
+          <div className="confirmation-redirect">
+            <span className="redirect-indicator" />
+            REDIRECIONANDO PARA O SISTEMA OPERACIONAL...
+          </div>
+
+          <div className="confirmation-footer">
+            AMERICAN UNIT OF SUPERNATURAL CONTAINMENT
+          </div>
+
+        </div>
+
+        <style jsx>{`
+          .agent-confirmed-screen {
+            min-height: 620px;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 35px 18px;
+            background:
+              radial-gradient(
+                ellipse at center,
+                rgba(38, 65, 48, 0.28),
+                transparent 65%
+              ),
+              #0b0e0d;
+            color: #deded5;
+            font-family: monospace;
+            box-sizing: border-box;
+            animation: confirmationFadeIn 0.7s ease forwards;
+          }
+
+          .agent-confirmed-content {
+            width: 100%;
+            max-width: 540px;
+            text-align: center;
+          }
+
+          .confirmation-header {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            color: #b8b9a8;
+            font-size: 12px;
+            letter-spacing: 2px;
+            margin-bottom: 18px;
+          }
+
+          .confirmation-indicator {
+            width: 8px;
+            height: 8px;
+            background: #54d68b;
+            border-radius: 50%;
+            box-shadow: 0 0 10px #54d68b;
+            animation: confirmationPulse 1.5s infinite;
+          }
+
+          .confirmation-classification {
+            color: #8e7650;
+            font-size: 10px;
+            letter-spacing: 3px;
+            margin-bottom: 48px;
+          }
+
+          .confirmation-icon {
+            width: 100px;
+            height: 100px;
+            margin: 0 auto 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #54d68b;
+            border-radius: 50%;
+            box-shadow:
+              0 0 15px rgba(84, 214, 139, 0.15),
+              inset 0 0 15px rgba(84, 214, 139, 0.08);
+            animation: confirmationScale 0.6s ease forwards;
+          }
+
+          .confirmation-icon span {
+            color: #54d68b;
+            font-size: 58px;
+            font-weight: 300;
+            line-height: 1;
+            text-shadow: 0 0 15px rgba(84, 214, 139, 0.45);
+          }
+
+          .agent-confirmed-content h2 {
+            color: #54d68b;
+            font-size: 23px;
+            letter-spacing: 4px;
+            margin: 0 0 18px;
+            text-shadow: 0 0 15px rgba(84, 214, 139, 0.2);
+          }
+
+          .confirmation-description {
+            color: #aab5ac;
+            font-size: 11px;
+            letter-spacing: 1.5px;
+            line-height: 2;
+          }
+
+          .confirmation-divider {
+            height: 1px;
+            width: 100%;
+            background: linear-gradient(
+              90deg,
+              transparent,
+              #35483b,
+              transparent
+            );
+            margin: 35px 0;
+          }
+
+          .confirmation-details {
+            display: flex;
+            flex-direction: column;
+            gap: 17px;
+            text-align: left;
+            padding: 0 12px;
+          }
+
+          .confirmation-details div {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+          }
+
+          .confirmation-details span {
+            color: #777e75;
+            font-size: 9px;
+            letter-spacing: 1.2px;
+          }
+
+          .confirmation-details strong {
+            color: #54d68b;
+            font-size: 10px;
+            letter-spacing: 1px;
+            text-align: right;
+          }
+
+          .confirmation-redirect {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            margin-top: 42px;
+            color: #8e9b8f;
+            font-size: 9px;
+            letter-spacing: 1.5px;
+            animation: confirmationPulse 1.5s infinite;
+          }
+
+          .redirect-indicator {
+            width: 6px;
+            height: 6px;
+            background: #54d68b;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #54d68b;
+          }
+
+          .confirmation-footer {
+            margin-top: 35px;
+            color: #555f56;
+            font-size: 8px;
+            letter-spacing: 2px;
+          }
+
+          @keyframes confirmationFadeIn {
+            from {
+              opacity: 0;
+              transform: translateY(10px);
+            }
+            to {
+              opacity: 1;
+              transform: translateY(0);
+            }
+          }
+
+          @keyframes confirmationScale {
+            from {
+              opacity: 0;
+              transform: scale(0.75);
+            }
+            to {
+              opacity: 1;
+              transform: scale(1);
+            }
+          }
+
+          @keyframes confirmationPulse {
+            50% {
+              opacity: 0.35;
+            }
+          }
+
+          @media (max-width: 480px) {
+            .agent-confirmed-screen {
+              min-height: 560px;
+            }
+
+            .confirmation-classification {
+              margin-bottom: 35px;
+            }
+
+            .agent-confirmed-content h2 {
+              font-size: 18px;
+              letter-spacing: 2px;
+            }
+
+            .confirmation-details span {
+              font-size: 8px;
+            }
+
+            .confirmation-details strong {
+              font-size: 9px;
+            }
+          }
+        `}</style>
+      </div>
+    );
+  }
+
+  // Tela de carregamento do primeiro acesso.
   if (agentLoading) {
     return (
       <div className="agent-loading-screen">
