@@ -119,9 +119,9 @@ export default function TeatrosPage() {
       )
       .subscribe();
 
-return () => {
-  supabase?.removeChannel(channel);
-};
+    return () => {
+      supabase?.removeChannel(channel);
+    };
   }, [loadData]);
 
   async function requestWatch(theatre: Theatre) {
@@ -184,9 +184,18 @@ return () => {
     (attack) => attack.status === "active"
   );
 
-  const activeAlarms = attacks.filter(
-    (attack) => attack.alarm_active
-  );
+  // Alertas somente para teatros com vigia instalado.
+  const activeAlarms = attacks.filter((attack) => {
+    const theatre = theatres.find(
+      (item) => item.id === attack.theatre_id
+    );
+
+    return (
+      attack.status === "active" &&
+      attack.alarm_active &&
+      theatre?.watch_status === "installed"
+    );
+  });
 
   return (
     <section className="content-page">
