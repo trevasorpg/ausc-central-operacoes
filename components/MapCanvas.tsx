@@ -570,6 +570,7 @@ export function MapCanvas() {
     let active = true;
 
     const load = async () => {
+      if (!supabase) return;
       const { data: sessionData } = await supabase.auth.getSession();
       if (!active) return;
       if (sessionData.session) {
