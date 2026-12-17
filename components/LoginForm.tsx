@@ -180,9 +180,9 @@ export function LoginForm() {
           return;
         }
 
-        const { data: authData, error } =
-          await supabase.auth.setSession(result.session);
-
+        const { error } =
+  await supabase.auth.setSession(result.session);
+        
         if (error) {
           setMessage(error.message);
           setBusy(false);
