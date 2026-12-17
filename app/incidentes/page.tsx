@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -32,6 +33,14 @@ type Note = {
   created_at: string;
 };
 
+type IncidentPhoto = {
+  id: string;
+  incident_id: string;
+  storage_path: string;
+  created_by: string | null;
+  created_at: string;
+};
+
 type IncidentForm = {
   code: string;
   name: string;
@@ -59,6 +68,15 @@ const emptyForm: IncidentForm = {
   status: "RASTREAMENTO",
   captured: false
 };
+
+const BUCKET = "incident-photos";
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+];
 
 const inputStyle: CSSProperties = {
   width: "100%",
@@ -115,10 +133,7 @@ function rollVictimExpression(expression: string): number | null {
     return null;
   }
 
-  // Um número fixo, como "1", registra diretamente essa quantidade.
-  if (!match[2]) {
-    return amount;
-  }
+  if (!match[2]) return amount;
 
   const sides = Number(match[2]);
 
@@ -135,25 +150,62 @@ function rollVictimExpression(expression: string): number | null {
   return total;
 }
 
+function getFileExtension(file: File) {
+  const extension = file.name.split(".").pop()?.toLowerCase();
+
+  if (extension && /^[a-z0-9]+$/.test(extension)) {
+    return extension;
+  }
+
+  if (file.type === "image/jpeg") return "jpg";
+  if (file.type === "image/png") return "png";
+  if (file.type === "image/webp") return "webp";
+  if (file.type === "image/gif") return "gif";
+
+  return "jpg";
+}
+
+function validateImage(file: File) {
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    return "Formato não permitido. Utilize JPG, PNG, WEBP ou GIF.";
+  }
+
+  if (file.size > MAX_IMAGE_SIZE) {
+    return "A imagem ultrapassa o limite de 10 MB.";
+  }
+
+  return null;
+}
+
 export default function IncidentesPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+
   const [editing, setEditing] = useState<Incident | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<IncidentForm>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [primaryImageFile, setPrimaryImageFile] = useState<File | null>(null);
 
   const [selected, setSelected] = useState<Incident | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
   const [newNote, setNewNote] = useState("");
   const [notesLoading, setNotesLoading] = useState(false);
 
+  const [gallery, setGallery] = useState<IncidentPhoto[]>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [galleryUploading, setGalleryUploading] = useState(false);
+  const [deletingPhoto, setDeletingPhoto] = useState("");
+  const [lightboxUrl, setLightboxUrl] = useState("");
+
   const [manualVictims, setManualVictims] = useState("");
   const [savingVictims, setSavingVictims] = useState(false);
 
   const openedQueryCode = useRef<string | null>(null);
+  const primaryInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const loadIncidents = useCallback(async () => {
     if (!supabase) {
@@ -166,9 +218,7 @@ export default function IncidentesPage() {
       await supabase.auth.getSession();
 
     if (sessionError) {
-      setMessage(
-        "Erro ao verificar a sessão: " + sessionError.message
-      );
+      setMessage("Erro ao verificar a sessão: " + sessionError.message);
       setLoading(false);
       return;
     }
@@ -191,8 +241,7 @@ export default function IncidentesPage() {
       console.error("Erro ao carregar incidentes:", error);
       setIncidents([]);
       setMessage(
-        "Não foi possível carregar os incidentes. " +
-        describeError(error)
+        "Não foi possível carregar os incidentes. " + describeError(error)
       );
       setLoading(false);
       return;
@@ -210,6 +259,58 @@ export default function IncidentesPage() {
     setMessage("");
     setLoading(false);
   }, []);
+
+  const loadNotes = useCallback(async (incidentId: string) => {
+    if (!supabase) return;
+
+    setNotesLoading(true);
+
+    const { data, error } = await supabase
+      .from("incident_notes")
+      .select("*")
+      .eq("incident_id", incidentId)
+      .order("created_at", { ascending: true });
+
+    if (error) {
+      console.error("Erro ao carregar anotações:", error);
+      setMessage("Erro ao carregar anotações: " + describeError(error));
+    } else {
+      setNotes((data ?? []) as Note[]);
+    }
+
+    setNotesLoading(false);
+  }, []);
+
+  const loadGallery = useCallback(async (incidentId: string) => {
+    if (!supabase) return;
+
+    setGalleryLoading(true);
+
+    const { data, error } = await supabase
+      .from("incident_photos")
+      .select("*")
+      .eq("incident_id", incidentId)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Erro ao carregar galeria:", error);
+      setMessage("Erro ao carregar galeria: " + describeError(error));
+    } else {
+      setGallery((data ?? []) as IncidentPhoto[]);
+    }
+
+    setGalleryLoading(false);
+  }, []);
+
+  function getPhotoUrl(path: string) {
+    if (!supabase) return "";
+
+    const { data } = supabase.storage
+      .from(BUCKET)
+      .getPublicUrl(path);
+
+    return data.publicUrl;
+  }
 
   useEffect(() => {
     if (!supabase) {
@@ -229,9 +330,7 @@ export default function IncidentesPage() {
       if (!active) return;
 
       if (sessionError) {
-        setMessage(
-          "Erro ao verificar a sessão: " + sessionError.message
-        );
+        setMessage("Erro ao verificar a sessão: " + sessionError.message);
         setLoading(false);
         return;
       }
@@ -267,20 +366,11 @@ export default function IncidentesPage() {
         console.error("Erro ao carregar incidentes:", error);
         setIncidents([]);
         setMessage(
-          "Erro ao carregar os arquivos de incidentes. " +
-          describeError(error)
+          "Erro ao carregar os arquivos de incidentes. " + describeError(error)
         );
       } else {
         const rows = (data ?? []) as Incident[];
-
         setIncidents(rows);
-
-        setSelected(current => {
-          if (!current) return null;
-          return rows.find(item => item.id === current.id) ?? current;
-        });
-
-        setMessage("");
       }
 
       setLoading(false);
@@ -306,8 +396,21 @@ export default function IncidentesPage() {
             table: "incident_notes"
           },
           () => {
-            if (active && selected) {
-              void loadNotes(selected.id);
+            if (active) {
+              // As anotações são atualizadas ao abrir o dossiê.
+            }
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "incident_photos"
+          },
+          () => {
+            if (active) {
+              // A galeria aberta é atualizada pelo canal abaixo.
             }
           }
         )
@@ -322,38 +425,46 @@ export default function IncidentesPage() {
     };
   }, [loadIncidents]);
 
-  const loadNotes = async (incidentId: string) => {
-    if (!supabase) return;
+  // Atualiza as imagens quando a galeria do dossiê aberto muda.
+  useEffect(() => {
+    if (!supabase || !selected?.id) return;
 
-    setNotesLoading(true);
+    const client = supabase;
+    const incidentId = selected.id;
 
-    const { data, error } = await supabase
-      .from("incident_notes")
-      .select("*")
-      .eq("incident_id", incidentId)
-      .order("created_at", { ascending: true });
+    void loadGallery(incidentId);
 
-    if (error) {
-      console.error("Erro ao carregar anotações:", error);
-      setMessage(
-        "Erro ao carregar anotações: " + describeError(error)
-      );
-    } else {
-      setNotes((data ?? []) as Note[]);
-    }
+    const channel = client
+      .channel(`incident-gallery-${incidentId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "incident_photos",
+          filter: `incident_id=eq.${incidentId}`
+        },
+        () => {
+          void loadGallery(incidentId);
+        }
+      )
+      .subscribe();
 
-    setNotesLoading(false);
-  };
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }, [selected?.id, loadGallery]);
 
   const openDossier = useCallback((incident: Incident) => {
     setSelected(incident);
     setNewNote("");
     setNotes([]);
+    setGallery([]);
     setManualVictims("");
     void loadNotes(incident.id);
-  }, []);
+    void loadGallery(incident.id);
+  }, [loadNotes, loadGallery]);
 
-  // Abre automaticamente o dossiê solicitado pelo marcador do mapa.
   useEffect(() => {
     if (!incidents.length || typeof window === "undefined") return;
 
@@ -377,6 +488,7 @@ export default function IncidentesPage() {
   const openNewForm = () => {
     setEditing(null);
     setForm(emptyForm);
+    setPrimaryImageFile(null);
     setShowForm(true);
     setMessage("");
   };
@@ -398,6 +510,7 @@ export default function IncidentesPage() {
       captured: incident.captured ?? false
     });
 
+    setPrimaryImageFile(null);
     setSelected(null);
     setShowForm(true);
     setMessage("");
@@ -413,12 +526,56 @@ export default function IncidentesPage() {
     }));
   };
 
+  async function uploadPrimaryImage(incidentId: string, file: File) {
+    if (!supabase) throw new Error("Supabase não configurado.");
+
+    const validationError = validateImage(file);
+    if (validationError) throw new Error(validationError);
+
+    const extension = getFileExtension(file);
+    const path = `${incidentId}/principal-${Date.now()}.${extension}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(BUCKET)
+      .upload(path, file, {
+        contentType: file.type,
+        upsert: false
+      });
+
+    if (uploadError) throw uploadError;
+
+    const { data } = supabase.storage
+      .from(BUCKET)
+      .getPublicUrl(path);
+
+    const { error: updateError } = await supabase
+      .from("incidents")
+      .update({
+        photo_url: data.publicUrl,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", incidentId);
+
+    if (updateError) throw updateError;
+
+    return data.publicUrl;
+  }
+
   const saveIncident = async () => {
     if (!supabase || !isAdmin) return;
 
     if (!form.code.trim() || !form.name.trim()) {
       setMessage("Preencha o código e o nome do incidente.");
       return;
+    }
+
+    if (primaryImageFile) {
+      const validationError = validateImage(primaryImageFile);
+
+      if (validationError) {
+        setMessage(validationError);
+        return;
+      }
     }
 
     setSaving(true);
@@ -431,8 +588,7 @@ export default function IncidentesPage() {
       abilities: form.abilities,
       handling: form.handling,
       photo_url: form.photo_url.trim() || null,
-      victims_if_uncaptured:
-        form.victims_if_uncaptured.trim() || null,
+      victims_if_uncaptured: form.victims_if_uncaptured.trim() || null,
       sheet_url: form.sheet_url.trim() || null,
       notion_url: form.notion_url.trim() || null,
       status: form.status,
@@ -443,15 +599,19 @@ export default function IncidentesPage() {
       updated_at: new Date().toISOString()
     };
 
-    let error;
+    let savedIncident: Incident | null = null;
+    let saveError: { message: string; code?: string; details?: string } | null = null;
 
     if (editing) {
       const result = await supabase
         .from("incidents")
         .update(payload)
-        .eq("id", editing.id);
+        .eq("id", editing.id)
+        .select("*")
+        .single();
 
-      error = result.error;
+      savedIncident = result.data as Incident | null;
+      saveError = result.error;
     } else {
       const result = await supabase
         .from("incidents")
@@ -460,24 +620,39 @@ export default function IncidentesPage() {
           latitude: null,
           longitude: null,
           on_us_map: false
-        });
+        })
+        .select("*")
+        .single();
 
-      error = result.error;
+      savedIncident = result.data as Incident | null;
+      saveError = result.error;
     }
 
-    setSaving(false);
-
-    if (error) {
-      console.error(error);
-      setMessage(
-        "Erro ao salvar: " + describeError(error)
-      );
+    if (saveError || !savedIncident) {
+      setSaving(false);
+      setMessage("Erro ao salvar: " + (saveError ? describeError(saveError) : "Registro não retornado."));
       return;
     }
 
+    if (primaryImageFile) {
+      try {
+        await uploadPrimaryImage(savedIncident.id, primaryImageFile);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Erro desconhecido.";
+        setSaving(false);
+        setMessage(
+          "O dossiê foi salvo, mas houve falha no upload da fotografia: " + detail
+        );
+        await loadIncidents();
+        return;
+      }
+    }
+
+    setSaving(false);
     setShowForm(false);
     setEditing(null);
     setForm(emptyForm);
+    setPrimaryImageFile(null);
     setMessage("Dossiê salvo com sucesso!");
     await loadIncidents();
   };
@@ -534,11 +709,7 @@ export default function IncidentesPage() {
       return;
     }
 
-    const currentCount = Math.max(
-      0,
-      Number(selected.victims_count) || 0
-    );
-
+    const currentCount = Math.max(0, Number(selected.victims_count) || 0);
     const remaining = Math.max(0, 100 - currentCount);
 
     if (remaining === 0) {
@@ -566,9 +737,7 @@ export default function IncidentesPage() {
 
     if (error) {
       console.error("Erro ao registrar vítimas:", error);
-      setMessage(
-        "Não foi possível registrar as vítimas: " + describeError(error)
-      );
+      setMessage("Não foi possível registrar as vítimas: " + describeError(error));
       return;
     }
 
@@ -614,17 +783,16 @@ export default function IncidentesPage() {
       return;
     }
 
-    await addVictims(result, `pela rolagem de ${expression.toUpperCase()} (resultado: ${result})`);
+    await addVictims(
+      result,
+      `pela rolagem de ${expression.toUpperCase()} (resultado: ${result})`
+    );
   };
 
   const addManualVictims = async () => {
     const amount = Number(manualVictims);
 
-    if (
-      !manualVictims.trim() ||
-      !Number.isInteger(amount) ||
-      amount < 1
-    ) {
+    if (!manualVictims.trim() || !Number.isInteger(amount) || amount < 1) {
       setMessage("Digite uma quantidade inteira maior que zero.");
       return;
     }
@@ -651,6 +819,128 @@ export default function IncidentesPage() {
 
     setNewNote("");
     await loadNotes(selected.id);
+  };
+
+  // UPLOAD DE VÁRIAS IMAGENS PARA A GALERIA
+  const uploadGalleryImages = async (files: FileList | null) => {
+    if (!supabase || !isAdmin || !selected || !files?.length) return;
+
+    const selectedFiles = Array.from(files);
+
+    for (const file of selectedFiles) {
+      const validationError = validateImage(file);
+
+      if (validationError) {
+        setMessage(`${file.name}: ${validationError}`);
+        return;
+      }
+    }
+
+    setGalleryUploading(true);
+    setMessage("");
+
+    const { data: userData } = await supabase.auth.getUser();
+
+    let uploadedCount = 0;
+    let failedCount = 0;
+    let lastError = "";
+
+    for (const file of selectedFiles) {
+      const extension = getFileExtension(file);
+      const path = `${selected.id}/galeria-${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from(BUCKET)
+        .upload(path, file, {
+          contentType: file.type,
+          upsert: false
+        });
+
+      if (uploadError) {
+        failedCount++;
+        lastError = uploadError.message;
+        continue;
+      }
+
+      const { error: insertError } = await supabase
+        .from("incident_photos")
+        .insert({
+          incident_id: selected.id,
+          storage_path: path,
+          created_by: userData.user?.id
+        });
+
+      if (insertError) {
+        failedCount++;
+        lastError = insertError.message;
+
+        await supabase.storage.from(BUCKET).remove([path]);
+        continue;
+      }
+
+      uploadedCount++;
+    }
+
+    setGalleryUploading(false);
+
+    if (galleryInputRef.current) {
+      galleryInputRef.current.value = "";
+    }
+
+    await loadGallery(selected.id);
+
+    if (failedCount > 0) {
+      setMessage(
+        `${uploadedCount} imagem(ns) enviada(s). ${failedCount} falharam. ${lastError}`
+      );
+    } else {
+      setMessage(
+        `${uploadedCount} imagem(ns) adicionada(s) à galeria de ${selected.code}.`
+      );
+    }
+  };
+
+  // EXCLUSÃO DE UMA IMAGEM DA GALERIA
+  const deleteGalleryPhoto = async (photo: IncidentPhoto) => {
+    if (!supabase || !isAdmin || deletingPhoto) return;
+
+    const confirmed = window.confirm(
+      "Deseja excluir permanentemente esta fotografia da galeria?"
+    );
+
+    if (!confirmed) return;
+
+    setDeletingPhoto(photo.id);
+    setMessage("");
+
+    const { error: storageError } = await supabase.storage
+      .from(BUCKET)
+      .remove([photo.storage_path]);
+
+    if (storageError) {
+      setDeletingPhoto("");
+      setMessage("Não foi possível excluir o arquivo: " + storageError.message);
+      return;
+    }
+
+    const { error: rowError } = await supabase
+      .from("incident_photos")
+      .delete()
+      .eq("id", photo.id);
+
+    setDeletingPhoto("");
+
+    if (rowError) {
+      setMessage(
+        "O arquivo foi removido, mas houve falha ao remover o registro: " +
+        rowError.message
+      );
+      await loadGallery(photo.incident_id);
+      return;
+    }
+
+    setGallery(old => old.filter(item => item.id !== photo.id));
+    setMessage("Fotografia removida da galeria.");
   };
 
   const field = (
@@ -734,8 +1024,10 @@ export default function IncidentesPage() {
                     width: "100%",
                     height: 190,
                     objectFit: "cover",
-                    margin: "12px 0"
+                    margin: "12px 0",
+                    cursor: "pointer"
                   }}
+                  onClick={() => setLightboxUrl(incident.photo_url!)}
                 />
               ) : (
                 <div className="dossier-photo">
@@ -790,18 +1082,14 @@ export default function IncidentesPage() {
                       style={buttonStyle}
                       onClick={() => void toggleVisibility(incident)}
                     >
-                      {incident.on_us_map
-                        ? "OCULTAR NO MAPA"
-                        : "EXIBIR NO MAPA"}
+                      {incident.on_us_map ? "OCULTAR NO MAPA" : "EXIBIR NO MAPA"}
                     </button>
 
                     <button
                       style={buttonStyle}
                       onClick={() => void toggleCaptured(incident)}
                     >
-                      {incident.captured
-                        ? "REABRIR CASO"
-                        : "MARCAR CAPTURA"}
+                      {incident.captured ? "REABRIR CASO" : "MARCAR CAPTURA"}
                     </button>
                   </>
                 )}
@@ -828,9 +1116,7 @@ export default function IncidentesPage() {
             border: "1px solid #62563e",
             color: "#eee5d1"
           }}>
-            <h2>
-              {editing ? "EDITAR DOSSIÊ" : "NOVO INCIDENTE"}
-            </h2>
+            <h2>{editing ? "EDITAR DOSSIÊ" : "NOVO INCIDENTE"}</h2>
 
             {field("CÓDIGO DO INCIDENTE", form.code,
               value => updateForm("code", value))}
@@ -844,32 +1130,78 @@ export default function IncidentesPage() {
             {field("HABILIDADES E CAPACIDADES", form.abilities,
               value => updateForm("abilities", value), true)}
 
-            {field("PROCEDIMENTOS DE CONTENÇÃO",
-              form.handling,
+            {field("PROCEDIMENTOS DE CONTENÇÃO", form.handling,
               value => updateForm("handling", value), true)}
 
-            {field("URL DA FOTOGRAFIA", form.photo_url,
-              value => updateForm("photo_url", value))}
+            <label style={labelStyle}>FOTOGRAFIA PRINCIPAL — URL EXTERNA</label>
+            <input
+              style={inputStyle}
+              value={form.photo_url}
+              onChange={event => updateForm("photo_url", event.target.value)}
+              placeholder="https://..."
+            />
+
+            <label style={labelStyle}>OU ENVIAR FOTOGRAFIA DO DISPOSITIVO</label>
+            <input
+              ref={primaryInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              style={inputStyle}
+              onChange={event => {
+                const file = event.target.files?.[0] ?? null;
+
+                if (file) {
+                  const validationError = validateImage(file);
+
+                  if (validationError) {
+                    setMessage(validationError);
+                    event.target.value = "";
+                    setPrimaryImageFile(null);
+                    return;
+                  }
+                }
+
+                setPrimaryImageFile(file);
+              }}
+            />
+
+            <p style={{ color: "#aaa", fontSize: 11 }}>
+              JPG, PNG, WEBP ou GIF. Máximo de 10 MB.
+              {primaryImageFile
+                ? ` Arquivo selecionado: ${primaryImageFile.name}`
+                : " Se selecionar um arquivo, ele substituirá a fotografia principal ao salvar."}
+            </p>
+
+            {primaryImageFile && (
+              <button
+                type="button"
+                style={buttonStyle}
+                onClick={() => {
+                  setPrimaryImageFile(null);
+                  if (primaryInputRef.current) {
+                    primaryInputRef.current.value = "";
+                  }
+                }}
+              >
+                REMOVER ARQUIVO SELECIONADO
+              </button>
+            )}
 
             {field("VÍTIMAS CASO NÃO SEJA CAPTURADO",
               form.victims_if_uncaptured,
               value => updateForm("victims_if_uncaptured", value))}
 
-            {field("LINK DA FICHA",
-              form.sheet_url,
+            {field("LINK DA FICHA", form.sheet_url,
               value => updateForm("sheet_url", value))}
 
-            {field("LINK DO NOTION",
-              form.notion_url,
+            {field("LINK DO NOTION", form.notion_url,
               value => updateForm("notion_url", value))}
 
             <label style={labelStyle}>STATUS</label>
             <select
               style={inputStyle}
               value={form.status}
-              onChange={event =>
-                updateForm("status", event.target.value)
-              }
+              onChange={event => updateForm("status", event.target.value)}
             >
               <option value="RASTREAMENTO">RASTREAMENTO</option>
               <option value="CONTIDO">CONTIDO</option>
@@ -888,9 +1220,7 @@ export default function IncidentesPage() {
               <input
                 type="checkbox"
                 checked={form.captured}
-                onChange={event =>
-                  updateForm("captured", event.target.checked)
-                }
+                onChange={event => updateForm("captured", event.target.checked)}
               />
               INCIDENTE CAPTURADO
             </label>
@@ -914,6 +1244,7 @@ export default function IncidentesPage() {
                 onClick={() => {
                   setShowForm(false);
                   setEditing(null);
+                  setPrimaryImageFile(null);
                 }}
               >
                 CANCELAR
@@ -950,11 +1281,13 @@ export default function IncidentesPage() {
               <img
                 src={selected.photo_url}
                 alt={selected.name}
+                onClick={() => setLightboxUrl(selected.photo_url!)}
                 style={{
                   width: "100%",
                   maxHeight: 350,
                   objectFit: "contain",
-                  margin: "15px 0"
+                  margin: "15px 0",
+                  cursor: "pointer"
                 }}
               />
             )}
@@ -976,6 +1309,131 @@ export default function IncidentesPage() {
 
             <h3>VÍTIMAS CASO NÃO SEJA CAPTURADO</h3>
             <p>{selected.victims_if_uncaptured || "NÃO INFORMADO."}</p>
+
+            {/* GALERIA DE EVIDÊNCIAS */}
+            <hr style={{ borderColor: "#514a3c", margin: "25px 0" }} />
+
+            <div className="eyebrow">VISUAL EVIDENCE ARCHIVE</div>
+            <h2>GALERIA DE EVIDÊNCIAS</h2>
+
+            <p style={{ color: "#aaa", fontSize: 12 }}>
+              REGISTROS FOTOGRÁFICOS ASSOCIADOS A ESTE INCIDENTE.
+            </p>
+
+            {isAdmin && (
+              <div style={{
+                padding: 15,
+                margin: "15px 0",
+                background: "#17191a",
+                border: "1px solid #514a3c"
+              }}>
+                <label style={labelStyle}>
+                  ADICIONAR FOTOGRAFIAS À GALERIA
+                </label>
+
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  multiple
+                  style={inputStyle}
+                  disabled={galleryUploading}
+                  onChange={event => {
+                    void uploadGalleryImages(event.target.files);
+                  }}
+                />
+
+                <p style={{ color: "#999", fontSize: 11 }}>
+                  Você pode selecionar várias imagens de uma vez.
+                  Formatos aceitos: JPG, PNG, WEBP e GIF. Máximo de 10 MB por imagem.
+                </p>
+
+                {galleryUploading && (
+                  <p style={{ color: "#d4bd85", fontSize: 12 }}>
+                    ENVIANDO FOTOGRAFIAS... AGUARDE.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {galleryLoading ? (
+              <p>CARREGANDO GALERIA...</p>
+            ) : gallery.length === 0 ? (
+              <div style={{
+                padding: 25,
+                textAlign: "center",
+                background: "#17191a",
+                border: "1px dashed #514a3c",
+                color: "#999"
+              }}>
+                NENHUMA FOTOGRAFIA REGISTRADA.
+              </div>
+            ) : (
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(145px, 1fr))",
+                gap: 12,
+                margin: "18px 0"
+              }}>
+                {gallery.map(photo => {
+                  const url = getPhotoUrl(photo.storage_path);
+
+                  return (
+                    <div
+                      key={photo.id}
+                      style={{
+                        background: "#17191a",
+                        border: "1px solid #514a3c",
+                        padding: 7,
+                        minWidth: 0
+                      }}
+                    >
+                      <img
+                        src={url}
+                        alt={`Evidência de ${selected.name}`}
+                        onClick={() => setLightboxUrl(url)}
+                        style={{
+                          width: "100%",
+                          height: 145,
+                          objectFit: "cover",
+                          cursor: "pointer",
+                          display: "block"
+                        }}
+                      />
+
+                      <p style={{
+                        color: "#999",
+                        fontSize: 10,
+                        margin: "8px 0",
+                        overflowWrap: "anywhere"
+                      }}>
+                        {new Date(photo.created_at).toLocaleString("pt-BR")}
+                      </p>
+
+                      {isAdmin && (
+                        <button
+                          style={{
+                            ...buttonStyle,
+                            width: "100%",
+                            padding: 8,
+                            color: "#e5a09a",
+                            borderColor: "#8b3838"
+                          }}
+                          disabled={deletingPhoto === photo.id}
+                          onClick={() => void deleteGalleryPhoto(photo)}
+                        >
+                          {deletingPhoto === photo.id
+                            ? "EXCLUINDO..."
+                            : "EXCLUIR FOTO"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <hr style={{ borderColor: "#514a3c", margin: "25px 0" }} />
 
             <h3>VÍTIMAS REGISTRADAS</h3>
 
@@ -1054,14 +1512,10 @@ export default function IncidentesPage() {
                     }
                     onClick={() => void rollAndRegisterVictims()}
                   >
-                    {savingVictims
-                      ? "REGISTRANDO..."
-                      : "ROLAR E REGISTRAR VÍTIMAS"}
+                    {savingVictims ? "REGISTRANDO..." : "ROLAR E REGISTRAR VÍTIMAS"}
                   </button>
 
-                  <label style={labelStyle}>
-                    REGISTRO MANUAL
-                  </label>
+                  <label style={labelStyle}>REGISTRO MANUAL</label>
 
                   <div style={{
                     display: "flex",
@@ -1221,6 +1675,49 @@ export default function IncidentesPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* VISUALIZAÇÃO AMPLIADA DAS FOTOGRAFIAS */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl("")}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 2000,
+            background: "rgba(0,0,0,.95)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+            cursor: "zoom-out"
+          }}
+        >
+          <button
+            style={{
+              ...buttonStyle,
+              position: "absolute",
+              top: 20,
+              right: 20,
+              zIndex: 2
+            }}
+            onClick={() => setLightboxUrl("")}
+          >
+            FECHAR ✕
+          </button>
+
+          <img
+            src={lightboxUrl}
+            alt="Fotografia ampliada"
+            onClick={event => event.stopPropagation()}
+            style={{
+              maxWidth: "100%",
+              maxHeight: "90vh",
+              objectFit: "contain",
+              cursor: "default"
+            }}
+          />
         </div>
       )}
     </section>
