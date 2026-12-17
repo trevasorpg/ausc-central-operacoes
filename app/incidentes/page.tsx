@@ -177,6 +177,68 @@ function validateImage(file: File) {
   return null;
 }
 
+// Estilo visual aplicado às fotografias de incidentes capturados.
+const capturedPhotoStyle: CSSProperties = {
+  filter: "grayscale(100%)",
+  transition: "filter .35s ease"
+};
+
+const capturedMarkStyle: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  color: "#e00000",
+  fontSize: "clamp(90px, 18vw, 170px)",
+  fontWeight: 900,
+  lineHeight: 1,
+  textShadow: "0 2px 5px #000, 0 0 12px rgba(0,0,0,.9)",
+  pointerEvents: "none",
+  userSelect: "none"
+};
+
+function IncidentPhotoDisplay({
+  src,
+  alt,
+  captured,
+  imageStyle,
+  onClick
+}: {
+  src: string;
+  alt: string;
+  captured: boolean;
+  imageStyle: CSSProperties;
+  onClick?: () => void;
+}) {
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        position: "relative",
+        width: "100%",
+        overflow: "hidden",
+        cursor: onClick ? "pointer" : "default"
+      }}
+    >
+      <img
+        src={src}
+        alt={alt}
+        style={{
+          ...imageStyle,
+          ...(captured ? capturedPhotoStyle : {})
+        }}
+      />
+
+      {captured && (
+        <div style={capturedMarkStyle}>
+          ✕
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function IncidentesPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -967,6 +1029,12 @@ export default function IncidentesPage() {
     </div>
   );
 
+  // Identifica se a imagem ampliada pertence a um incidente capturado.
+  // Imagens da galeria não são afetadas.
+  const lightboxIncident = incidents.find(
+    incident => incident.photo_url === lightboxUrl
+  );
+
   return (
     <section className="content-page">
       <div className="eyebrow">
@@ -1017,15 +1085,16 @@ export default function IncidentesPage() {
               </div>
 
               {incident.photo_url ? (
-                <img
+                <IncidentPhotoDisplay
                   src={incident.photo_url}
                   alt={incident.name}
-                  style={{
+                  captured={incident.captured}
+                  imageStyle={{
                     width: "100%",
                     height: 190,
                     objectFit: "cover",
                     margin: "12px 0",
-                    cursor: "pointer"
+                    display: "block"
                   }}
                   onClick={() => setLightboxUrl(incident.photo_url!)}
                 />
@@ -1278,17 +1347,18 @@ export default function IncidentesPage() {
             <h1>{selected.name}</h1>
 
             {selected.photo_url && (
-              <img
+              <IncidentPhotoDisplay
                 src={selected.photo_url}
                 alt={selected.name}
-                onClick={() => setLightboxUrl(selected.photo_url!)}
-                style={{
+                captured={selected.captured}
+                imageStyle={{
                   width: "100%",
                   maxHeight: 350,
                   objectFit: "contain",
                   margin: "15px 0",
-                  cursor: "pointer"
+                  display: "block"
                 }}
+                onClick={() => setLightboxUrl(selected.photo_url!)}
               />
             )}
 
@@ -1707,17 +1777,32 @@ export default function IncidentesPage() {
             FECHAR ✕
           </button>
 
-          <img
-            src={lightboxUrl}
-            alt="Fotografia ampliada"
+          <div
             onClick={event => event.stopPropagation()}
             style={{
+              position: "relative",
               maxWidth: "100%",
-              maxHeight: "90vh",
-              objectFit: "contain",
-              cursor: "default"
+              maxHeight: "90vh"
             }}
-          />
+          >
+            <img
+              src={lightboxUrl}
+              alt="Fotografia ampliada"
+              style={{
+                maxWidth: "100%",
+                maxHeight: "90vh",
+                objectFit: "contain",
+                cursor: "default",
+                ...(lightboxIncident?.captured ? capturedPhotoStyle : {})
+              }}
+            />
+
+            {lightboxIncident?.captured && (
+              <div style={capturedMarkStyle}>
+                ✕
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>
