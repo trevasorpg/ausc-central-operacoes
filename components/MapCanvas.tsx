@@ -192,11 +192,15 @@ export function MapCanvas() {
         return;
       }
 
-      const { data: profile } = await supabase!
-        .from("profiles")
-        .select("role")
-        .eq("id", user.id)
-        .single();
+      const { data: profile, error: profileError } = await supabase!
+  .from("profiles")
+  .select("role")
+  .eq("id", user.id)
+  .single();
+
+console.log("USUÁRIO:", user.id);
+console.log("PERFIL:", profile);
+console.log("ERRO AO BUSCAR PERFIL:", profileError);
 
       if (!active) return;
 
