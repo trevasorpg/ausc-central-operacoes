@@ -231,13 +231,20 @@ function MapContents({
         )
       : null;
 
+  const projectedPosition = projection(position);
+
   const currentPoint = curve
     ? curve(clamp(progress, 0, 1))
-    : projection(position);
+    : projectedPosition;
 
   const moving = Boolean(trip);
 
-  const vanTrail = [];
+  const vanTrail: {
+    start: [number, number];
+    end: [number, number];
+    opacity: number;
+    key: number;
+  }[] = [];
 
   if (curve && trip && progress > 0) {
     const totalDashes = 22;
@@ -261,7 +268,7 @@ function MapContents({
     <g>
       <GeographyLayer
         isAdmin={isAdmin}
-        selected={selected}
+        selected={selected || Boolean(selectedIncidentId)}
         moving={moving}
         onStateClick={onStateClick}
       />
@@ -327,20 +334,28 @@ function MapContents({
                 )
               : null;
 
-          const incidentPoint = incidentCurve
-            ? incidentCurve(clamp(incidentProgress, 0, 1))
-            : incident.latitude !== null &&
-              incident.longitude !== null
+          const projectedIncident =
+            incident.latitude !== null &&
+            incident.longitude !== null
               ? projection([
                   incident.longitude,
                   incident.latitude
                 ])
               : null;
 
+          const incidentPoint = incidentCurve
+            ? incidentCurve(clamp(incidentProgress, 0, 1))
+            : projectedIncident;
+
           const isSelected =
             selectedIncidentId === incident.id;
 
-          const incidentTrail = [];
+          const incidentTrail: {
+            start: [number, number];
+            end: [number, number];
+            opacity: number;
+            key: number;
+          }[] = [];
 
           if (
             incidentCurve &&
@@ -513,11 +528,13 @@ export function MapCanvas() {
 
   const [trip, setTrip] = useState<Trip | null>(null);
   const [progress, setProgress] = useState(0);
+
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [incidentProgress, setIncidentProgress] = useState(0);
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [selected, setSelected] = useState(false);
+
   const [selectedIncidentId, setSelectedIncidentId] =
     useState<string | null>(null);
 
@@ -530,8 +547,16 @@ export function MapCanvas() {
   );
 
   const tripRef = useRef<Trip | null>(null);
+
   const finishedTripRef = useRef<number | null>(null);
+
   const finishedIncidentRef = useRef<string | null>(null);
+
+  const movementStartingRef = useRef(false);
+
+  const initializingIncidentIdsRef = useRef<Set<string>>(
+    new Set()
+  );
 
   const movingIncident = incidents.find(
     (incident) => incident.incident_trip_active
@@ -563,7 +588,8 @@ export function MapCanvas() {
         van_trip_origin_longitude: null,
         van_trip_destination_latitude: null,
         van_trip_destination_longitude: null,
-        van_trip_started_at: null
+        van_trip_started_at: null,
+        van_trip_duration_ms: null
       })
       .eq("id", 1);
 
@@ -584,10 +610,101 @@ export function MapCanvas() {
     setMessage("Viagem concluída.");
   }, [isAdmin]);
 
+  const finishIncidentTrip = useCallback(
+    async (incident: Incident) => {
+      if (!supabase || !isAdmin) return;
+
+      const tripStartedAt = incident.trip_started_at;
+
+      if (!tripStartedAt) return;
+
+      const finishKey = `${incident.id}:${tripStartedAt}`;
+
+      if (finishedIncidentRef.current === finishKey) {
+        return;
+      }
+
+      finishedIncidentRef.current = finishKey;
+
+      const destinationLatitude =
+        incident.trip_destination_latitude;
+
+      const destinationLongitude =
+        incident.trip_destination_longitude;
+
+      if (
+        destinationLatitude === null ||
+        destinationLongitude === null
+      ) {
+        finishedIncidentRef.current = null;
+        return;
+      }
+
+      const { error } = await supabase
+        .from("incidents")
+        .update({
+          latitude: destinationLatitude,
+          longitude: destinationLongitude,
+          incident_trip_active: false,
+          trip_origin_latitude: null,
+          trip_origin_longitude: null,
+          trip_destination_latitude: null,
+          trip_destination_longitude: null,
+          trip_started_at: null,
+          trip_duration_ms: null
+        })
+        .eq("id", incident.id);
+
+      if (error) {
+        console.error(
+          "Erro ao finalizar deslocamento do incidente:",
+          error
+        );
+
+        finishedIncidentRef.current = null;
+        setMessage("Erro ao salvar a posição final do incidente.");
+        return;
+      }
+
+      setIncidents((current) =>
+        current.map((item) =>
+          item.id === incident.id
+            ? {
+                ...item,
+                latitude: destinationLatitude,
+                longitude: destinationLongitude,
+                incident_trip_active: false,
+                trip_origin_latitude: null,
+                trip_origin_longitude: null,
+                trip_destination_latitude: null,
+                trip_destination_longitude: null,
+                trip_started_at: null,
+                trip_duration_ms: null
+              }
+            : item
+        )
+      );
+
+      setIncidentProgress(0);
+      setSelectedIncidentId(null);
+      setMessage("Deslocamento do incidente concluído.");
+    },
+    [isAdmin]
+  );
+
   const startTrip = useCallback(
     async (destination: [number, number]) => {
       if (!supabase || !isAdmin) return;
-      if (tripRef.current || movingIncident) return;
+
+      if (
+        tripRef.current ||
+        movingIncident ||
+        movementStartingRef.current
+      ) {
+        return;
+      }
+
+      movementStartingRef.current = true;
 
       const origin = positionRef.current;
       const startedAt = Date.now();
@@ -621,24 +738,39 @@ export function MapCanvas() {
 
       if (error) {
         console.error("Erro ao iniciar viagem:", error);
+        movementStartingRef.current = false;
         setMessage(`Erro Supabase: ${error.message}`);
         return;
       }
 
+      finishedTripRef.current = null;
       tripRef.current = newTrip;
+
       setTrip(newTrip);
       setProgress(0);
       setSelected(false);
       setSelectedIncidentId(null);
       setMessage("Van em deslocamento.");
+
+      movementStartingRef.current = false;
     },
     [isAdmin, movingIncident]
   );
 
   const startIncidentTrip = useCallback(
-    async (incidentId: string, destination: [number, number]) => {
+    async (
+      incidentId: string,
+      destination: [number, number]
+    ) => {
       if (!supabase || !isAdmin) return;
-      if (tripRef.current || movingIncident) return;
+
+      if (
+        tripRef.current ||
+        movingIncident ||
+        movementStartingRef.current
+      ) {
+        return;
+      }
 
       const incident = incidents.find(
         (item) => item.id === incidentId
@@ -653,444 +785,9 @@ export function MapCanvas() {
         return;
       }
 
+      movementStartingRef.current = true;
+
       const origin: [number, number] = [
         incident.longitude,
         incident.latitude
       ];
-
-      const startedAt = Date.now();
-      const durationMs = getTripDuration(origin, destination);
-
-      setMessage("Iniciando deslocamento do incidente...");
-
-      const { error } = await supabase
-        .from("incidents")
-        .update({
-          incident_trip_active: true,
-          trip_origin_latitude: origin[1],
-          trip_origin_longitude: origin[0],
-          trip_destination_latitude: destination[1],
-          trip_destination_longitude: destination[0],
-          trip_started_at: new Date(startedAt).toISOString(),
-          trip_duration_ms: durationMs
-        })
-        .eq("id", incidentId);
-
-      if (error) {
-        console.error("Erro ao movimentar incidente:", error);
-        setMessage(`Erro Supabase: ${error.message}`);
-        return;
-      }
-
-      setSelectedIncidentId(null);
-      setSelected(false);
-      setIncidentProgress(0);
-      setMessage("Incidente em deslocamento.");
-    },
-    [isAdmin, incidents, movingIncident]
-  );
-
-  const selectVan = useCallback(() => {
-    if (!isAdmin || anyMovement) return;
-
-    setSelectedIncidentId(null);
-
-    setSelected((current) => !current);
-
-    setMessage(
-      selected
-        ? "Van desmarcada."
-        : "Van selecionada. Escolha um estado de destino."
-    );
-  }, [isAdmin, anyMovement, selected]);
-
-  const selectIncident = useCallback((id: string) => {
-    if (!isAdmin || anyMovement) return;
-
-    setSelected(false);
-
-    setSelectedIncidentId((current) =>
-      current === id ? null : id
-    );
-
-    setMessage(
-      selectedIncidentId === id
-        ? "Incidente desmarcado."
-        : "Incidente selecionado. Escolha um estado de destino."
-    );
-  }, [isAdmin, anyMovement, selectedIncidentId]);
-
-  const openDossier = useCallback((code: string) => {
-    router.push(
-      `/incidentes?incidente=${encodeURIComponent(code)}`
-    );
-  }, [router]);
-
-  const selectDestination = useCallback(
-    (geography: any) => {
-      if (!isAdmin || anyMovement) return;
-
-      const [longitude, latitude] = geoCentroid(geography);
-
-      if (
-        !Number.isFinite(longitude) ||
-        !Number.isFinite(latitude)
-      ) {
-        return;
-      }
-
-      if (selectedIncidentId) {
-        void startIncidentTrip(selectedIncidentId, [
-          longitude,
-          latitude
-        ]);
-        return;
-      }
-
-      if (selected) {
-        void startTrip([longitude, latitude]);
-      }
-    },
-    [
-      isAdmin,
-      anyMovement,
-      selectedIncidentId,
-      selected,
-      startIncidentTrip,
-      startTrip
-    ]
-  );
-
-  // Carrega usuário, permissões, van, região e incidentes.
-  useEffect(() => {
-    if (!supabase) {
-      setLoading(false);
-      setMessage("Conexão com o Supabase indisponível.");
-      return;
-    }
-
-    let active = true;
-
-    async function initialize() {
-      const { data: userData } =
-        await supabase!.auth.getUser();
-
-      if (!active) return;
-
-      if (!userData.user) {
-        setLoading(false);
-        setMessage("Faça login para acessar o mapa.");
-        return;
-      }
-
-      const { data: role, error: roleError } =
-        await supabase!.rpc("current_user_role");
-
-      if (!active) return;
-
-      const anst selectDestination = useCallback(
-    (geography: any) => {
-      if (!isAdmin || !selected || tripRef.current) {
-        return;
-      }
-
-      const [longitude, latitude] = geoCentroid(geography);
-
-      if (
-        !Number.isFinite(longitude) ||
-        !Number.isFinite(latitude)
-      ) {
-        return;
-      }
-
-      void startTrip([longitude, latitude]);
-    },
-    [isAdmin, selected, startTrip]
-  );
-
-  // Consulta o usuário, a permissão e o estado atual da van.
-  useEffect(() => {
-    if (!supabase) {
-      setLoading(false);
-      setMessage("Conexão com o Supabase indisponível.");
-      return;
-    }
-
-    let active = true;
-
-    async function initialize() {
-      const { data: userData } =
-        await supabase!.auth.getUser();
-
-      if (!active) return;
-
-      if (!userData.user) {
-        setLoading(false);
-        setMessage("Faça login para acessar o mapa.");
-        return;
-      }
-
-      const { data: role, error: roleError } =
-        await supabase!.rpc("current_user_role");
-
-      if (!active) return;
-
-      const admin = !roleError && role === "admin";
-
-      setIsAdmin(admin);
-
-      const { data: state, error } = await supabase!
-        .from("operation_state")
-        .select(`
-          van_latitude,
-          van_longitude,
-          van_trip_active,
-          van_trip_origin_latitude,
-          van_trip_origin_longitude,
-          van_trip_destination_latitude,
-          van_trip_destination_longitude,
-          van_trip_started_at,
-          van_trip_duration_ms
-        `)
-        .eq("id", 1)
-        .single();
-
-      if (!active) return;
-
-      if (error || !state) {
-        setLoading(false);
-        setMessage("Não foi possível carregar a posição da van.");
-        return;
-      }
-
-      if (
-        state.van_trip_active &&
-        state.van_trip_origin_longitude !== null &&
-        state.van_trip_origin_latitude !== null &&
-        state.van_trip_destination_longitude !== null &&
-        state.van_trip_destination_latitude !== null &&
-        state.van_trip_started_at
-      ) {
-        const savedTrip: Trip = {
-          origin: [
-            state.van_trip_origin_longitude,
-            state.van_trip_origin_latitude
-          ],
-          destination: [
-            state.van_trip_destination_longitude,
-            state.van_trip_destination_latitude
-          ],
-          startedAt: new Date(
-            state.van_trip_started_at
-          ).getTime(),
-          durationMs: state.van_trip_duration_ms || 6000
-        };
-
-        tripRef.current = savedTrip;
-        setTrip(savedTrip);
-
-        const elapsed = Date.now() - savedTrip.startedAt;
-
-        const currentProgress = clamp(
-          elapsed / savedTrip.durationMs,
-          0,
-          1
-        );
-
-        setProgress(currentProgress);
-
-        if (currentProgress >= 1) {
-          positionRef.current = savedTrip.destination;
-          setPosition(savedTrip.destination);
-        }
-      } else {
-        const savedPosition: [number, number] = [
-          state.van_longitude ?? INITIAL_POSITION[0],
-          state.van_latitude ?? INITIAL_POSITION[1]
-        ];
-
-        positionRef.current = savedPosition;
-        setPosition(savedPosition);
-      }
-
-      setLoading(false);
-    }
-
-    void initialize();
-
-    const channel = supabase
-      .channel("ausc-van-position")
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "operation_state",
-          filter: "id=eq.1"
-        },
-        (payload) => {
-          const state = payload.new;
-
-          if (state.van_trip_active) {
-            if (
-              state.van_trip_origin_longitude === null ||
-              state.van_trip_origin_latitude === null ||
-              state.van_trip_destination_longitude === null ||
-              state.van_trip_destination_latitude === null ||
-              !state.van_trip_started_at
-            ) {
-              return;
-            }
-
-            const newTrip: Trip = {
-              origin: [
-                state.van_trip_origin_longitude,
-                state.van_trip_origin_latitude
-              ],
-              destination: [
-                state.van_trip_destination_longitude,
-                state.van_trip_destination_latitude
-              ],
-              startedAt: new Date(
-                state.van_trip_started_at
-              ).getTime(),
-              durationMs: state.van_trip_duration_ms || 6000
-            };
-
-            tripRef.current = newTrip;
-            finishedTripRef.current = null;
-            setTrip(newTrip);
-            setSelected(false);
-            setMessage("Van em deslocamento.");
-          } else {
-            if (
-              state.van_longitude !== null &&
-              state.van_latitude !== null
-            ) {
-              const newPosition: [number, number] = [
-                state.van_longitude,
-                state.van_latitude
-              ];
-
-              positionRef.current = newPosition;
-              setPosition(newPosition);
-            }
-
-            tripRef.current = null;
-            finishedTripRef.current = null;
-            setTrip(null);
-            setProgress(0);
-            setSelected(false);
-            setMessage("Viagem concluída.");
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      active = false;
-      supabase!.removeChannel(channel);
-    };
-  }, []);
-
-  // Cada jogador reproduz a viagem usando o mesmo horário
-  // de início armazenado no Supabase.
-  useEffect(() => {
-    if (!trip) return;
-
-    let animationFrame = 0;
-
-    const animate = () => {
-      const elapsed = Date.now() - trip.startedAt;
-
-      const currentProgress = clamp(
-        elapsed / trip.durationMs,
-        0,
-        1
-      );
-
-      setProgress(currentProgress);
-
-      if (currentProgress >= 1) {
-        positionRef.current = trip.destination;
-        setPosition(trip.destination);
-
-        if (isAdmin) {
-          void finishTrip(trip);
-        }
-
-        return;
-      }
-
-      animationFrame = requestAnimationFrame(animate);
-    };
-
-    animationFrame = requestAnimationFrame(animate);
-
-    return () => {
-      cancelAnimationFrame(animationFrame);
-    };
-  }, [trip, isAdmin, finishTrip]);
-
-  return (
-    <section
-      style={{
-        background: "#101112",
-        padding: "20px",
-        minHeight: "600px",
-        color: "white"
-      }}
-    >
-      <h1>MAPA OPERACIONAL</h1>
-
-      <p
-        style={{
-          color: "#aaa",
-          fontSize: "13px",
-          minHeight: "18px"
-        }}
-      >
-        {loading
-          ? "Carregando mapa..."
-          : trip
-          ? "Van em deslocamento..."
-          : isAdmin
-          ? selected
-            ? "Van selecionada. Toque no estado de destino."
-            : "Toque na van para selecioná-la."
-          : "Visualização operacional."}
-      </p>
-
-      {message && (
-        <p
-          style={{
-            color: "#d4af37",
-            fontSize: "12px"
-          }}
-        >
-          {message}
-        </p>
-      )}
-
-      <ComposableMap
-        projection="geoAlbersUsa"
-        width={900}
-        height={600}
-        style={{
-          width: "100%",
-          height: "auto"
-        }}
-      >
-        <MapContents
-          position={position}
-          trip={trip}
-          progress={progress}
-          isAdmin={isAdmin}
-          selected={selected}
-          onSelectVan={selectVan}
-          onStateClick={selectDestination}
-        />
-      </ComposableMap>
-    </section>
-  );
-}
