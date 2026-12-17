@@ -151,7 +151,6 @@ function MapContents({
     dragging.current = true;
   }}
 />
-        />
       </Marker>
     </g>
   );
