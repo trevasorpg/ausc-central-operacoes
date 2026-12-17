@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -18,6 +17,7 @@ type Incident = {
   on_us_map: boolean;
   status: string;
   victims_if_uncaptured: string | null;
+  victims_count: number;
   sheet_url: string | null;
   notion_url: string | null;
   captured: boolean;
@@ -103,6 +103,38 @@ function describeError(error: {
   ].filter(Boolean).join(" | ");
 }
 
+function rollVictimExpression(expression: string): number | null {
+  const normalized = expression.trim().toLowerCase();
+  const match = normalized.match(/^(\d+)(?:d(\d+))?$/);
+
+  if (!match) return null;
+
+  const amount = Number(match[1]);
+
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100) {
+    return null;
+  }
+
+  // Um número fixo, como "1", registra diretamente essa quantidade.
+  if (!match[2]) {
+    return amount;
+  }
+
+  const sides = Number(match[2]);
+
+  if (!Number.isInteger(sides) || sides < 2 || sides > 1000) {
+    return null;
+  }
+
+  let total = 0;
+
+  for (let i = 0; i < amount; i++) {
+    total += Math.floor(Math.random() * sides) + 1;
+  }
+
+  return total;
+}
+
 export default function IncidentesPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -117,6 +149,11 @@ export default function IncidentesPage() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [newNote, setNewNote] = useState("");
   const [notesLoading, setNotesLoading] = useState(false);
+
+  const [manualVictims, setManualVictims] = useState("");
+  const [savingVictims, setSavingVictims] = useState(false);
+
+  const openedQueryCode = useRef<string | null>(null);
 
   const loadIncidents = useCallback(async () => {
     if (!supabase) {
@@ -161,7 +198,15 @@ export default function IncidentesPage() {
       return;
     }
 
-    setIncidents((data ?? []) as Incident[]);
+    const rows = (data ?? []) as Incident[];
+
+    setIncidents(rows);
+
+    setSelected(current => {
+      if (!current) return null;
+      return rows.find(item => item.id === current.id) ?? current;
+    });
+
     setMessage("");
     setLoading(false);
   }, []);
@@ -226,7 +271,15 @@ export default function IncidentesPage() {
           describeError(error)
         );
       } else {
-        setIncidents((data ?? []) as Incident[]);
+        const rows = (data ?? []) as Incident[];
+
+        setIncidents(rows);
+
+        setSelected(current => {
+          if (!current) return null;
+          return rows.find(item => item.id === current.id) ?? current;
+        });
+
         setMessage("");
       }
 
@@ -292,12 +345,34 @@ export default function IncidentesPage() {
     setNotesLoading(false);
   };
 
-  const openDossier = (incident: Incident) => {
+  const openDossier = useCallback((incident: Incident) => {
     setSelected(incident);
     setNewNote("");
     setNotes([]);
+    setManualVictims("");
     void loadNotes(incident.id);
-  };
+  }, []);
+
+  // Abre automaticamente o dossiê solicitado pelo marcador do mapa.
+  useEffect(() => {
+    if (!incidents.length || typeof window === "undefined") return;
+
+    const params = new URLSearchParams(window.location.search);
+    const requestedCode = params.get("incidente")?.trim().toUpperCase();
+
+    if (!requestedCode || openedQueryCode.current === requestedCode) {
+      return;
+    }
+
+    const incident = incidents.find(
+      item => item.code.toUpperCase() === requestedCode
+    );
+
+    if (!incident) return;
+
+    openedQueryCode.current = requestedCode;
+    openDossier(incident);
+  }, [incidents, openDossier]);
 
   const openNewForm = () => {
     setEditing(null);
@@ -449,6 +524,113 @@ export default function IncidentesPage() {
     }
 
     await loadIncidents();
+  };
+
+  const addVictims = async (amount: number, source: string) => {
+    if (!supabase || !isAdmin || !selected || savingVictims) return;
+
+    if (!Number.isInteger(amount) || amount < 1) {
+      setMessage("Informe uma quantidade válida de vítimas.");
+      return;
+    }
+
+    const currentCount = Math.max(
+      0,
+      Number(selected.victims_count) || 0
+    );
+
+    const remaining = Math.max(0, 100 - currentCount);
+
+    if (remaining === 0) {
+      setMessage("O limite de 100 vítimas já foi atingido.");
+      return;
+    }
+
+    const added = Math.min(amount, remaining);
+    const newCount = currentCount + added;
+
+    setSavingVictims(true);
+    setMessage("");
+
+    const { data, error } = await supabase
+      .from("incidents")
+      .update({
+        victims_count: newCount,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", selected.id)
+      .select("*")
+      .single();
+
+    setSavingVictims(false);
+
+    if (error) {
+      console.error("Erro ao registrar vítimas:", error);
+      setMessage(
+        "Não foi possível registrar as vítimas: " + describeError(error)
+      );
+      return;
+    }
+
+    const updatedIncident = {
+      ...selected,
+      ...(data as Incident),
+      victims_count: newCount
+    };
+
+    setIncidents(current => current.map(item =>
+      item.id === selected.id ? updatedIncident : item
+    ));
+
+    setSelected(updatedIncident);
+
+    if (added < amount) {
+      setMessage(
+        `${added} vítima(s) registrada(s). O limite máximo de 100 foi atingido.`
+      );
+    } else {
+      setMessage(
+        `${added} vítima(s) registrada(s) ${source}. Total: ${newCount}/100.`
+      );
+    }
+  };
+
+  const rollAndRegisterVictims = async () => {
+    if (!selected || !isAdmin) return;
+
+    const expression = selected.victims_if_uncaptured;
+
+    if (!expression?.trim()) {
+      setMessage("Este Incidente não possui uma regra de vítimas cadastrada.");
+      return;
+    }
+
+    const result = rollVictimExpression(expression);
+
+    if (result === null) {
+      setMessage(
+        "Expressão inválida. Use um número fixo, como 1, ou uma expressão de dados, como 1d20 ou 2d6."
+      );
+      return;
+    }
+
+    await addVictims(result, `pela rolagem de ${expression.toUpperCase()} (resultado: ${result})`);
+  };
+
+  const addManualVictims = async () => {
+    const amount = Number(manualVictims);
+
+    if (
+      !manualVictims.trim() ||
+      !Number.isInteger(amount) ||
+      amount < 1
+    ) {
+      setMessage("Digite uma quantidade inteira maior que zero.");
+      return;
+    }
+
+    await addVictims(amount, "por registro manual");
+    setManualVictims("");
   };
 
   const addNote = async () => {
@@ -794,6 +976,140 @@ export default function IncidentesPage() {
 
             <h3>VÍTIMAS CASO NÃO SEJA CAPTURADO</h3>
             <p>{selected.victims_if_uncaptured || "NÃO INFORMADO."}</p>
+
+            <h3>VÍTIMAS REGISTRADAS</h3>
+
+            <div style={{
+              margin: "12px 0",
+              padding: 16,
+              background: "#17191a",
+              border: "1px solid #514a3c"
+            }}>
+              <div style={{
+                fontSize: 12,
+                color: "#b8a77e",
+                letterSpacing: 1
+              }}>
+                TOTAL ACUMULADO
+              </div>
+
+              <div style={{
+                fontSize: 32,
+                fontWeight: "bold",
+                color: "#e8d6aa",
+                margin: "5px 0"
+              }}>
+                {Math.min(100, Math.max(0, Number(selected.victims_count) || 0))}
+                <span style={{
+                  fontSize: 15,
+                  color: "#999",
+                  fontWeight: "normal"
+                }}>
+                  {" "}/ 100
+                </span>
+              </div>
+
+              <div style={{
+                height: 7,
+                background: "#343434",
+                borderRadius: 5,
+                overflow: "hidden",
+                marginTop: 10
+              }}>
+                <div style={{
+                  height: "100%",
+                  width: `${Math.min(100, Math.max(0, Number(selected.victims_count) || 0))}%`,
+                  background: "#a71919",
+                  transition: "width .2s ease"
+                }} />
+              </div>
+
+              {isAdmin && (
+                <div style={{ marginTop: 18 }}>
+                  <label style={labelStyle}>
+                    REGISTRAR PELA REGRA DE VÍTIMAS
+                  </label>
+
+                  <p style={{
+                    color: "#aaa",
+                    fontSize: 12,
+                    margin: "5px 0 12px"
+                  }}>
+                    Regra cadastrada:{" "}
+                    <strong style={{ color: "#e8d6aa" }}>
+                      {selected.victims_if_uncaptured || "NÃO INFORMADA"}
+                    </strong>
+                  </p>
+
+                  <button
+                    style={{
+                      ...buttonStyle,
+                      width: "100%",
+                      opacity: savingVictims || (Number(selected.victims_count) || 0) >= 100 ? 0.5 : 1
+                    }}
+                    disabled={
+                      savingVictims ||
+                      (Number(selected.victims_count) || 0) >= 100 ||
+                      !selected.victims_if_uncaptured
+                    }
+                    onClick={() => void rollAndRegisterVictims()}
+                  >
+                    {savingVictims
+                      ? "REGISTRANDO..."
+                      : "ROLAR E REGISTRAR VÍTIMAS"}
+                  </button>
+
+                  <label style={labelStyle}>
+                    REGISTRO MANUAL
+                  </label>
+
+                  <div style={{
+                    display: "flex",
+                    gap: 8,
+                    flexWrap: "wrap"
+                  }}>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      max="100"
+                      value={manualVictims}
+                      onChange={event => setManualVictims(event.target.value)}
+                      placeholder="Quantidade de vítimas"
+                      style={{
+                        ...inputStyle,
+                        flex: "1 1 150px",
+                        minWidth: 0
+                      }}
+                    />
+
+                    <button
+                      style={{
+                        ...buttonStyle,
+                        opacity: savingVictims || (Number(selected.victims_count) || 0) >= 100 ? 0.5 : 1
+                      }}
+                      disabled={
+                        savingVictims ||
+                        (Number(selected.victims_count) || 0) >= 100
+                      }
+                      onClick={() => void addManualVictims()}
+                    >
+                      ADICIONAR
+                    </button>
+                  </div>
+
+                  {(Number(selected.victims_count) || 0) >= 100 && (
+                    <p style={{
+                      color: "#d58b79",
+                      fontSize: 12,
+                      marginTop: 12
+                    }}>
+                      LIMITE MÁXIMO DE VÍTIMAS ATINGIDO.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             <h3>STATUS</h3>
             <p>{selected.status}</p>
