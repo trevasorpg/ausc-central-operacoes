@@ -645,7 +645,12 @@ export function MapCanvas() {
         })
         .subscribe();
 
-      return () => { void supabase.removeChannel(channel); };
+      const client = supabase;
+
+return () => {
+  if (client) {
+    void client.removeChannel(channel);
+  }
     };
 
     let removeChannel: (() => void) | undefined;
