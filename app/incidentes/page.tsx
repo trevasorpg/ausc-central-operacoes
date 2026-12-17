@@ -177,7 +177,6 @@ function validateImage(file: File) {
   return null;
 }
 
-// Estilo visual aplicado às fotografias de incidentes capturados.
 const capturedPhotoStyle: CSSProperties = {
   filter: "grayscale(100%)",
   transition: "filter .35s ease"
@@ -231,9 +230,7 @@ function IncidentPhotoDisplay({
       />
 
       {captured && (
-        <div style={capturedMarkStyle}>
-          ✕
-        </div>
+        <div style={capturedMarkStyle}>✕</div>
       )}
     </div>
   );
@@ -457,11 +454,7 @@ export default function IncidentesPage() {
             schema: "public",
             table: "incident_notes"
           },
-          () => {
-            if (active) {
-              // As anotações são atualizadas ao abrir o dossiê.
-            }
-          }
+          () => {}
         )
         .on(
           "postgres_changes",
@@ -470,11 +463,7 @@ export default function IncidentesPage() {
             schema: "public",
             table: "incident_photos"
           },
-          () => {
-            if (active) {
-              // A galeria aberta é atualizada pelo canal abaixo.
-            }
-          }
+          () => {}
         )
         .subscribe();
     }
@@ -487,7 +476,6 @@ export default function IncidentesPage() {
     };
   }, [loadIncidents]);
 
-  // Atualiza as imagens quando a galeria do dossiê aberto muda.
   useEffect(() => {
     if (!supabase || !selected?.id) return;
 
@@ -763,6 +751,8 @@ export default function IncidentesPage() {
     await loadIncidents();
   };
 
+  // Registra vítimas no Incidente sem teto individual.
+  // O total global é calculado no mapa somando todos os Incidentes.
   const addVictims = async (amount: number, source: string) => {
     if (!supabase || !isAdmin || !selected || savingVictims) return;
 
@@ -771,16 +761,12 @@ export default function IncidentesPage() {
       return;
     }
 
-    const currentCount = Math.max(0, Number(selected.victims_count) || 0);
-    const remaining = Math.max(0, 100 - currentCount);
+    const currentCount = Math.max(
+      0,
+      Number(selected.victims_count) || 0
+    );
 
-    if (remaining === 0) {
-      setMessage("O limite de 100 vítimas já foi atingido.");
-      return;
-    }
-
-    const added = Math.min(amount, remaining);
-    const newCount = currentCount + added;
+    const newCount = currentCount + amount;
 
     setSavingVictims(true);
     setMessage("");
@@ -815,15 +801,9 @@ export default function IncidentesPage() {
 
     setSelected(updatedIncident);
 
-    if (added < amount) {
-      setMessage(
-        `${added} vítima(s) registrada(s). O limite máximo de 100 foi atingido.`
-      );
-    } else {
-      setMessage(
-        `${added} vítima(s) registrada(s) ${source}. Total: ${newCount}/100.`
-      );
-    }
+    setMessage(
+      `${amount} vítima(s) registrada(s) ${source}. Total deste Incidente: ${newCount}.`
+    );
   };
 
   const rollAndRegisterVictims = async () => {
@@ -883,7 +863,6 @@ export default function IncidentesPage() {
     await loadNotes(selected.id);
   };
 
-  // UPLOAD DE VÁRIAS IMAGENS PARA A GALERIA
   const uploadGalleryImages = async (files: FileList | null) => {
     if (!supabase || !isAdmin || !selected || !files?.length) return;
 
@@ -962,7 +941,6 @@ export default function IncidentesPage() {
     }
   };
 
-  // EXCLUSÃO DE UMA IMAGEM DA GALERIA
   const deleteGalleryPhoto = async (photo: IncidentPhoto) => {
     if (!supabase || !isAdmin || deletingPhoto) return;
 
@@ -1029,8 +1007,6 @@ export default function IncidentesPage() {
     </div>
   );
 
-  // Identifica se a imagem ampliada pertence a um incidente capturado.
-  // Imagens da galeria não são afetadas.
   const lightboxIncident = incidents.find(
     incident => incident.photo_url === lightboxUrl
   );
@@ -1380,7 +1356,6 @@ export default function IncidentesPage() {
             <h3>VÍTIMAS CASO NÃO SEJA CAPTURADO</h3>
             <p>{selected.victims_if_uncaptured || "NÃO INFORMADO."}</p>
 
-            {/* GALERIA DE EVIDÊNCIAS */}
             <hr style={{ borderColor: "#514a3c", margin: "25px 0" }} />
 
             <div className="eyebrow">VISUAL EVIDENCE ARCHIVE</div>
@@ -1505,7 +1480,7 @@ export default function IncidentesPage() {
 
             <hr style={{ borderColor: "#514a3c", margin: "25px 0" }} />
 
-            <h3>VÍTIMAS REGISTRADAS</h3>
+            <h3>VÍTIMAS REGISTRADAS NESTE INCIDENTE</h3>
 
             <div style={{
               margin: "12px 0",
@@ -1518,7 +1493,7 @@ export default function IncidentesPage() {
                 color: "#b8a77e",
                 letterSpacing: 1
               }}>
-                TOTAL ACUMULADO
+                TOTAL DESTE INCIDENTE
               </div>
 
               <div style={{
@@ -1527,29 +1502,7 @@ export default function IncidentesPage() {
                 color: "#e8d6aa",
                 margin: "5px 0"
               }}>
-                {Math.min(100, Math.max(0, Number(selected.victims_count) || 0))}
-                <span style={{
-                  fontSize: 15,
-                  color: "#999",
-                  fontWeight: "normal"
-                }}>
-                  {" "}/ 100
-                </span>
-              </div>
-
-              <div style={{
-                height: 7,
-                background: "#343434",
-                borderRadius: 5,
-                overflow: "hidden",
-                marginTop: 10
-              }}>
-                <div style={{
-                  height: "100%",
-                  width: `${Math.min(100, Math.max(0, Number(selected.victims_count) || 0))}%`,
-                  background: "#a71919",
-                  transition: "width .2s ease"
-                }} />
+                {Math.max(0, Number(selected.victims_count) || 0)}
               </div>
 
               {isAdmin && (
@@ -1573,11 +1526,10 @@ export default function IncidentesPage() {
                     style={{
                       ...buttonStyle,
                       width: "100%",
-                      opacity: savingVictims || (Number(selected.victims_count) || 0) >= 100 ? 0.5 : 1
+                      opacity: savingVictims || !selected.victims_if_uncaptured ? 0.5 : 1
                     }}
                     disabled={
                       savingVictims ||
-                      (Number(selected.victims_count) || 0) >= 100 ||
                       !selected.victims_if_uncaptured
                     }
                     onClick={() => void rollAndRegisterVictims()}
@@ -1596,7 +1548,6 @@ export default function IncidentesPage() {
                       type="number"
                       min="1"
                       step="1"
-                      max="100"
                       value={manualVictims}
                       onChange={event => setManualVictims(event.target.value)}
                       placeholder="Quantidade de vítimas"
@@ -1610,27 +1561,14 @@ export default function IncidentesPage() {
                     <button
                       style={{
                         ...buttonStyle,
-                        opacity: savingVictims || (Number(selected.victims_count) || 0) >= 100 ? 0.5 : 1
+                        opacity: savingVictims ? 0.5 : 1
                       }}
-                      disabled={
-                        savingVictims ||
-                        (Number(selected.victims_count) || 0) >= 100
-                      }
+                      disabled={savingVictims}
                       onClick={() => void addManualVictims()}
                     >
                       ADICIONAR
                     </button>
                   </div>
-
-                  {(Number(selected.victims_count) || 0) >= 100 && (
-                    <p style={{
-                      color: "#d58b79",
-                      fontSize: 12,
-                      marginTop: 12
-                    }}>
-                      LIMITE MÁXIMO DE VÍTIMAS ATINGIDO.
-                    </p>
-                  )}
                 </div>
               )}
             </div>
@@ -1748,7 +1686,6 @@ export default function IncidentesPage() {
         </div>
       )}
 
-      {/* VISUALIZAÇÃO AMPLIADA DAS FOTOGRAFIAS */}
       {lightboxUrl && (
         <div
           onClick={() => setLightboxUrl("")}
@@ -1798,9 +1735,7 @@ export default function IncidentesPage() {
             />
 
             {lightboxIncident?.captured && (
-              <div style={capturedMarkStyle}>
-                ✕
-              </div>
+              <div style={capturedMarkStyle}>✕</div>
             )}
           </div>
         </div>
