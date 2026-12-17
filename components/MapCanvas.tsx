@@ -192,11 +192,15 @@ export function MapCanvas() {
         return;
       }
 
-      const { data: profile, error: profileError } = await supabase!
-  .from("profiles")
-  .select("role")
-  .eq("id", user.id)
-  .single();
+      const { data: role, error: roleError } =
+  await supabase!.rpc("current_user_role");
+
+console.log("FUNÇÃO NO MAPA:", role);
+console.log("ERRO DA FUNÇÃO:", roleError);
+
+if (!active) return;
+
+setIsAdmin(!roleError && role === "admin");
 
 console.log("USUÁRIO:", user.id);
 console.log("PERFIL:", profile);
