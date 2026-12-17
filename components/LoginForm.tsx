@@ -6,35 +6,33 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 const STORAGE_EMAIL = "ausc_saved_admin_email";
+const STORAGE_ADMIN_PASSWORD = "ausc_saved_admin_password";
 const STORAGE_OPERATOR_PASSWORD = "ausc_saved_operator_password";
 
 export function LoginForm() {
   const [mode, setMode] = useState<"operator" | "admin">("operator");
+
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [operatorPassword, setOperatorPassword] = useState("");
+
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [storageLoaded, setStorageLoaded] = useState(false);
 
   const router = useRouter();
 
-  // Recupera os dados salvos neste dispositivo.
   useEffect(() => {
     try {
-      const savedEmail = localStorage.getItem(STORAGE_EMAIL);
-      const savedOperatorPassword = localStorage.getItem(
-        STORAGE_OPERATOR_PASSWORD
+      setEmail(localStorage.getItem(STORAGE_EMAIL) || "");
+      setAdminPassword(
+        localStorage.getItem(STORAGE_ADMIN_PASSWORD) || ""
       );
-
-      if (savedEmail) {
-        setEmail(savedEmail);
-      }
-
-      if (savedOperatorPassword) {
-        setPassword(savedOperatorPassword);
-      }
+      setOperatorPassword(
+        localStorage.getItem(STORAGE_OPERATOR_PASSWORD) || ""
+      );
     } catch (error) {
-      console.error("Não foi possível recuperar os dados salvos:", error);
+      console.error("Erro ao recuperar credenciais:", error);
     }
 
     setStorageLoaded(true);
@@ -59,7 +57,9 @@ export function LoginForm() {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify({
+            password: operatorPassword,
+          }),
         });
 
         const result = await response.json();
@@ -78,19 +78,18 @@ export function LoginForm() {
           return;
         }
 
-        // Salva a senha compartilhada após autenticação bem-sucedida.
-        try {
-          localStorage.setItem(STORAGE_OPERATOR_PASSWORD, password);
-        } catch (storageError) {
-          console.error("Não foi possível salvar a senha:", storageError);
-        }
+        localStorage.setItem(
+          STORAGE_OPERATOR_PASSWORD,
+          operatorPassword
+        );
 
         router.push("/mapa");
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
+        const { data, error } =
+          await supabase.auth.signInWithPassword({
+            email,
+            password: adminPassword,
+          });
 
         if (error || !data.user) {
           setMessage(error?.message || "Acesso negado.");
@@ -119,18 +118,19 @@ export function LoginForm() {
           return;
         }
 
-        // Salva somente o e-mail administrativo.
-        try {
-          localStorage.setItem(STORAGE_EMAIL, email);
-        } catch (storageError) {
-          console.error("Não foi possível salvar o e-mail:", storageError);
-        }
+        localStorage.setItem(STORAGE_EMAIL, email);
+        localStorage.setItem(
+          STORAGE_ADMIN_PASSWORD,
+          adminPassword
+        );
 
         router.push("/admin");
       }
     } catch (error) {
-      console.error("Erro durante a autenticação:", error);
-      setMessage("Não foi possível concluir a autenticação. Tente novamente.");
+      console.error("Erro durante autenticação:", error);
+      setMessage(
+        "Não foi possível concluir a autenticação. Tente novamente."
+      );
     }
 
     setBusy(false);
@@ -183,13 +183,26 @@ export function LoginForm() {
         <input
           type="password"
           autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          value={
+            mode === "operator"
+              ? operatorPassword
+              : adminPassword
+          }
+          onChange={(e) => {
+            if (mode === "operator") {
+              setOperatorPassword(e.target.value);
+            } else {
+              setAdminPassword(e.target.value);
+            }
+          }}
           required
         />
       </label>
 
-      <button className="primary-action" disabled={busy || !storageLoaded}>
+      <button
+        className="primary-action"
+        disabled={busy || !storageLoaded}
+      >
         {busy ? "AUTENTICANDO..." : "AUTENTICAR"}
       </button>
 
