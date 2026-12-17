@@ -4,14 +4,17 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Map,
   FolderLock,
   RadioTower,
   Shield,
   Wifi,
-  LogOut
+  LogOut,
+  Volume2,
+  VolumeX,
+  AlertTriangle
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
@@ -27,6 +30,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [hasActiveAlarm, setHasActiveAlarm] = useState(false);
+
+  const audioContextRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -48,6 +55,125 @@ export function Shell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Consulta os alarmes ativos e acompanha alterações em tempo real.
+  useEffect(() => {
+    if (!supabase || !isAuthenticated) {
+      setHasActiveAlarm(false);
+      return;
+    }
+
+    const client = supabase;
+    let cancelled = false;
+
+    async function refreshAlarms() {
+      const { data, error } = await client
+        .from("theatre_attacks")
+        .select("id")
+        .eq("status", "active")
+        .eq("alarm_active", true);
+
+      if (!error && !cancelled) {
+        setHasActiveAlarm((data?.length ?? 0) > 0);
+      }
+    }
+
+    refreshAlarms();
+
+    const channel = client
+      .channel("ausc-global-theatre-alarms")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "theatre_attacks"
+        },
+        () => {
+          refreshAlarms();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      client.removeChannel(channel);
+    };
+  }, [isAuthenticated]);
+
+  // Cria e mantém a sirene enquanto existir um alarme ativo.
+  useEffect(() => {
+    const context = audioContextRef.current;
+
+    if (!context || !hasActiveAlarm || !soundEnabled) {
+      return;
+    }
+
+    const oscillator = context.createOscillator();
+    const modulation = context.createOscillator();
+    const modulationGain = context.createGain();
+    const volume = context.createGain();
+
+    oscillator.type = "sawtooth";
+    oscillator.frequency.value = 650;
+
+    modulation.type = "sine";
+    modulation.frequency.value = 0.8;
+
+    modulationGain.gain.value = 250;
+
+    volume.gain.value = 0.08;
+
+    modulation.connect(modulationGain);
+    modulationGain.connect(oscillator.frequency);
+
+    oscillator.connect(volume);
+    volume.connect(context.destination);
+
+    oscillator.start();
+    modulation.start();
+
+    return () => {
+      try {
+        oscillator.stop();
+        modulation.stop();
+        oscillator.disconnect();
+        modulation.disconnect();
+        modulationGain.disconnect();
+        volume.disconnect();
+      } catch {
+        // Os osciladores podem já ter sido encerrados.
+      }
+    };
+  }, [hasActiveAlarm, soundEnabled]);
+
+  // Encerra o áudio ao desmontar o sistema.
+  useEffect(() => {
+    return () => {
+      audioContextRef.current?.close();
+      audioContextRef.current = null;
+    };
+  }, []);
+
+  async function handleToggleSound() {
+    if (soundEnabled) {
+      setSoundEnabled(false);
+      return;
+    }
+
+    try {
+      if (!audioContextRef.current) {
+        audioContextRef.current = new AudioContext();
+      }
+
+      await audioContextRef.current.resume();
+
+      setSoundEnabled(true);
+    } catch (error) {
+      console.error("Erro ao ativar áudio:", error);
+      alert("Não foi possível ativar o áudio neste navegador.");
+    }
+  }
+
   async function handleLogout() {
     if (!supabase || loggingOut) return;
 
@@ -63,6 +189,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
 
     setIsAuthenticated(false);
+    setSoundEnabled(false);
     router.replace("/login");
     router.refresh();
     setLoggingOut(false);
@@ -123,17 +250,60 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </Link>
 
         {isAuthenticated && (
-          <button
-            type="button"
-            className="nav-link"
-            onClick={handleLogout}
-            disabled={loggingOut}
-          >
-            <LogOut size={16} />
-            {loggingOut ? "SAINDO..." : "ENCERRAR SESSÃO"}
-          </button>
+          <>
+            <button
+              type="button"
+              className="nav-link"
+              onClick={handleToggleSound}
+              aria-pressed={soundEnabled}
+              style={{
+                color: soundEnabled ? "#69d69a" : "#e8bd62",
+                cursor: "pointer"
+              }}
+            >
+              {soundEnabled ? (
+                <Volume2 size={16} />
+              ) : (
+                <VolumeX size={16} />
+              )}
+              {soundEnabled ? "SOM ATIVADO" : "ATIVAR SOM DE EMERGÊNCIA"}
+            </button>
+
+            <button
+              type="button"
+              className="nav-link"
+              onClick={handleLogout}
+              disabled={loggingOut}
+            >
+              <LogOut size={16} />
+              {loggingOut ? "SAINDO..." : "ENCERRAR SESSÃO"}
+            </button>
+          </>
         )}
       </nav>
+
+      {isAuthenticated && hasActiveAlarm && (
+        <div
+          role="alert"
+          style={{
+            background: "#6e1717",
+            color: "#ffffff",
+            padding: "14px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "12px",
+            fontWeight: 700,
+            letterSpacing: "1px",
+            textAlign: "center",
+            borderBottom: "2px solid #ff4545"
+          }}
+        >
+          <AlertTriangle size={20} />
+          ALERTA DE EMERGÊNCIA — ATAQUE EM TEATRO REGISTRADO
+          {!soundEnabled && " — ATIVE O SOM PARA OUVIR A SIRENE"}
+        </div>
+      )}
 
       <main>{children}</main>
 
