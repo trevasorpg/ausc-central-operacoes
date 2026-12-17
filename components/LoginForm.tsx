@@ -10,15 +10,17 @@ const STORAGE_ADMIN_PASSWORD = "ausc_saved_admin_password";
 const STORAGE_OPERATOR_PASSWORD = "ausc_saved_operator_password";
 const STORAGE_AGENT_FIRST_ACCESS = "ausc_agent_first_access_complete";
 
-const LOADING_DURATION = 45000;
-
-const loadingMessages = [
-  "ESTABELECENDO CONEXÃO SEGURA...",
-  "VALIDANDO CREDENCIAIS DE ACESSO...",
-  "VERIFICANDO AUTORIZAÇÃO INSTITUCIONAL...",
-  "SINCRONIZANDO COM A REDE AUSC...",
-  "LIBERANDO PROTOCOLOS OPERACIONAIS..."
+const loadingSteps = [
+  { progress: 11, message: "ESTABELECENDO CONEXÃO SEGURA..." },
+  { progress: 25, message: "VALIDANDO CREDENCIAIS DE ACESSO..." },
+  { progress: 42, message: "VERIFICANDO AUTORIZAÇÃO INSTITUCIONAL..." },
+  { progress: 58, message: "SINCRONIZANDO COM A REDE AUSC..." },
+  { progress: 76, message: "VALIDANDO IDENTIDADE DO AGENTE..." },
+  { progress: 91, message: "LIBERANDO PROTOCOLOS OPERACIONAIS..." },
+  { progress: 100, message: "ACESSO AUTORIZADO." }
 ];
+
+const loadingDelays = [250, 750, 1250, 1800, 2350, 2950, 3650];
 
 export function LoginForm() {
   const [mode, setMode] = useState<"operator" | "admin">("operator");
@@ -33,6 +35,9 @@ export function LoginForm() {
 
   const [agentLoading, setAgentLoading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [loadingMessage, setLoadingMessage] = useState(
+    loadingSteps[0].message
+  );
 
   const router = useRouter();
 
@@ -107,44 +112,43 @@ export function LoginForm() {
     };
   }, [router]);
 
-  // Executa o protocolo visual de confirmação do primeiro acesso.
+  // Executa o carregamento rápido em etapas, com saltos de porcentagem.
   useEffect(() => {
     if (!agentLoading) return;
 
-    const startTime = Date.now();
+    const timers: ReturnType<typeof setTimeout>[] = [];
 
-    const interval = window.setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const percentage = Math.min(
-        (elapsed / LOADING_DURATION) * 100,
-        100
-      );
+    loadingSteps.forEach((step, index) => {
+      const timer = setTimeout(() => {
+        setProgress(step.progress);
+        setLoadingMessage(step.message);
 
-      setProgress(percentage);
+        if (index === loadingSteps.length - 1) {
+          try {
+            localStorage.setItem(
+              STORAGE_AGENT_FIRST_ACCESS,
+              "true"
+            );
+          } catch (error) {
+            console.error(
+              "Não foi possível salvar a confirmação do agente:",
+              error
+            );
+          }
 
-      if (percentage >= 100) {
-        window.clearInterval(interval);
-
-        try {
-          localStorage.setItem(
-            STORAGE_AGENT_FIRST_ACCESS,
-            "true"
-          );
-        } catch (error) {
-          console.error(
-            "Não foi possível salvar a confirmação do agente:",
-            error
-          );
+          setTimeout(() => {
+            setAgentLoading(false);
+            router.replace("/mapa");
+            router.refresh();
+          }, 350);
         }
+      }, loadingDelays[index]);
 
-        setAgentLoading(false);
-        router.replace("/mapa");
-        router.refresh();
-      }
-    }, 100);
+      timers.push(timer);
+    });
 
     return () => {
-      window.clearInterval(interval);
+      timers.forEach(clearTimeout);
     };
   }, [agentLoading, router]);
 
@@ -165,11 +169,11 @@ export function LoginForm() {
         const response = await fetch("/api/operator-login", {
           method: "POST",
           headers: {
-            "Content-Type": "application/json",
+            "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            password: operatorPassword,
-          }),
+            password: operatorPassword
+          })
         });
 
         const result = await response.json();
@@ -180,9 +184,10 @@ export function LoginForm() {
           return;
         }
 
-        const { error } =
-  await supabase.auth.setSession(result.session);
-        
+        const { error } = await supabase.auth.setSession(
+          result.session
+        );
+
         if (error) {
           setMessage(error.message);
           setBusy(false);
@@ -195,11 +200,11 @@ export function LoginForm() {
         );
 
         const firstAccessCompleted =
-          localStorage.getItem(STORAGE_AGENT_FIRST_ACCESS) ===
-          "true";
+          localStorage.getItem(STORAGE_AGENT_FIRST_ACCESS) === "true";
 
         if (!firstAccessCompleted) {
           setProgress(0);
+          setLoadingMessage(loadingSteps[0].message);
           setAgentLoading(true);
           setBusy(false);
           return;
@@ -211,7 +216,7 @@ export function LoginForm() {
         const { data, error } =
           await supabase.auth.signInWithPassword({
             email,
-            password: adminPassword,
+            password: adminPassword
           });
 
         if (error || !data.user) {
@@ -222,7 +227,7 @@ export function LoginForm() {
 
         const {
           data: role,
-          error: roleError,
+          error: roleError
         } = await supabase.rpc("current_user_role");
 
         if (roleError || role !== "admin") {
@@ -248,6 +253,7 @@ export function LoginForm() {
         );
 
         router.replace("/admin");
+        router.refresh();
       }
     } catch (error) {
       console.error("Erro durante autenticação:", error);
@@ -268,16 +274,8 @@ export function LoginForm() {
     );
   }
 
-  // Tela de confirmação exclusiva do primeiro acesso do Agente.
+  // Tela de confirmação do primeiro acesso do Agente.
   if (agentLoading) {
-    const currentMessage =
-      loadingMessages[
-        Math.min(
-          Math.floor(progress / 20),
-          loadingMessages.length - 1
-        )
-      ];
-
     return (
       <div className="agent-loading-screen">
         <div className="agent-loading-content">
@@ -314,7 +312,7 @@ export function LoginForm() {
             </div>
 
             <div className="agent-loading-center">
-              <strong>{Math.floor(progress)}%</strong>
+              <strong>{progress}%</strong>
               <span>VERIFICAÇÃO</span>
             </div>
           </div>
@@ -322,7 +320,7 @@ export function LoginForm() {
           <h2>VALIDANDO IDENTIDADE</h2>
 
           <p className="agent-loading-message">
-            {currentMessage}
+            {loadingMessage}
           </p>
 
           <div className="agent-progress-container">
@@ -334,8 +332,8 @@ export function LoginForm() {
             </div>
 
             <div className="agent-progress-labels">
-              <span>INICIALIZAÇÃO DO PROTOCOLO</span>
-              <span>{Math.floor(progress)}%</span>
+              <span>PROTOCOLO DE AUTENTICAÇÃO</span>
+              <span>{progress}%</span>
             </div>
           </div>
 
@@ -347,11 +345,11 @@ export function LoginForm() {
               <span>[OK]</span> CREDENCIAIS RECEBIDAS
             </p>
             <p>
-              <span>[{progress >= 40 ? "OK" : "..." }]</span>{" "}
+              <span>[{progress >= 42 ? "OK" : "..."}]</span>{" "}
               AUTORIZAÇÃO INSTITUCIONAL
             </p>
             <p>
-              <span>[{progress >= 75 ? "OK" : "..." }]</span>{" "}
+              <span>[{progress >= 76 ? "OK" : "..."}]</span>{" "}
               LIBERAÇÃO DE ACESSO OPERACIONAL
             </p>
           </div>
@@ -443,9 +441,9 @@ export function LoginForm() {
             background: #333a35;
             opacity: 0.55;
             transition:
-              background 0.2s ease,
-              opacity 0.2s ease,
-              box-shadow 0.2s ease;
+              background 0.25s ease,
+              opacity 0.25s ease,
+              box-shadow 0.25s ease;
           }
 
           .agent-segment.active {
@@ -503,7 +501,7 @@ export function LoginForm() {
             height: 100%;
             background: #c8a45e;
             box-shadow: 0 0 12px rgba(200, 164, 94, 0.6);
-            transition: width 0.1s linear;
+            transition: width 0.25s ease;
           }
 
           .agent-progress-labels {
@@ -543,11 +541,15 @@ export function LoginForm() {
           }
 
           @keyframes rotate {
-            to { transform: rotate(360deg); }
+            to {
+              transform: rotate(360deg);
+            }
           }
 
           @keyframes blink {
-            50% { opacity: 0.25; }
+            50% {
+              opacity: 0.25;
+            }
           }
 
           @media (max-width: 480px) {
@@ -638,10 +640,7 @@ export function LoginForm() {
         )}
       </label>
 
-      <button
-        className="primary-action"
-        disabled={busy}
-      >
+      <button className="primary-action" disabled={busy}>
         {busy ? "AUTENTICANDO..." : "AUTENTICAR"}
       </button>
 
