@@ -29,6 +29,7 @@ type Incident = {
 type Note = {
   id: string;
   incident_id: string;
+  user_id: string;
   content: string;
   created_at: string;
 };
@@ -239,6 +240,7 @@ function IncidentPhotoDisplay({
 export default function IncidentesPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState("");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
@@ -252,6 +254,7 @@ export default function IncidentesPage() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [newNote, setNewNote] = useState("");
   const [notesLoading, setNotesLoading] = useState(false);
+  const [deletingNote, setDeletingNote] = useState("");
 
   const [gallery, setGallery] = useState<IncidentPhoto[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
@@ -396,12 +399,16 @@ export default function IncidentesPage() {
       }
 
       if (!sessionData.session) {
+        setCurrentUserId("");
+        setIncidents([]);
         setMessage(
           "Nenhuma sessão autenticada foi encontrada. Entre na sua conta para visualizar os incidentes."
         );
         setLoading(false);
         return;
       }
+
+      setCurrentUserId(sessionData.session.user.id);
 
       const { data: role, error: roleError } =
         await client.rpc("current_user_role");
@@ -448,24 +455,6 @@ export default function IncidentesPage() {
             if (active) void loadIncidents();
           }
         )
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "incident_notes"
-          },
-          () => {}
-        )
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "incident_photos"
-          },
-          () => {}
-        )
         .subscribe();
     }
 
@@ -484,8 +473,9 @@ export default function IncidentesPage() {
     const incidentId = selected.id;
 
     void loadGallery(incidentId);
+    void loadNotes(incidentId);
 
-    const channel = client
+    const galleryChannel = client
       .channel(`incident-gallery-${incidentId}`)
       .on(
         "postgres_changes",
@@ -501,10 +491,27 @@ export default function IncidentesPage() {
       )
       .subscribe();
 
+    const notesChannel = client
+      .channel(`incident-notes-${incidentId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "incident_notes",
+          filter: `incident_id=eq.${incidentId}`
+        },
+        () => {
+          void loadNotes(incidentId);
+        }
+      )
+      .subscribe();
+
     return () => {
-      void client.removeChannel(channel);
+      void client.removeChannel(galleryChannel);
+      void client.removeChannel(notesChannel);
     };
-  }, [selected?.id, loadGallery]);
+  }, [selected?.id, loadGallery, loadNotes]);
 
   const openDossier = useCallback((incident: Incident) => {
     setSelected(incident);
@@ -955,6 +962,50 @@ export default function IncidentesPage() {
 
     setNewNote("");
     await loadNotes(selected.id);
+  };
+
+  // Jogadores podem excluir somente as próprias anotações.
+  // Administradores podem excluir qualquer anotação.
+  const deleteNote = async (note: Note) => {
+    if (!supabase || deletingNote) return;
+
+    const canDelete =
+      isAdmin || note.user_id === currentUserId;
+
+    if (!canDelete) {
+      setMessage("Você não tem permissão para excluir esta anotação.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Deseja realmente excluir esta anotação? Esta ação não poderá ser desfeita."
+    );
+
+    if (!confirmed) return;
+
+    setDeletingNote(note.id);
+    setMessage("");
+
+    const { error } = await supabase
+      .from("incident_notes")
+      .delete()
+      .eq("id", note.id);
+
+    setDeletingNote("");
+
+    if (error) {
+      console.error("Erro ao excluir anotação:", error);
+      setMessage(
+        "Não foi possível excluir a anotação: " + describeError(error)
+      );
+      return;
+    }
+
+    setNotes(current =>
+      current.filter(item => item.id !== note.id)
+    );
+
+    setMessage("Anotação excluída com sucesso.");
   };
 
   const uploadGalleryImages = async (files: FileList | null) => {
@@ -1752,23 +1803,49 @@ export default function IncidentesPage() {
               <p>NENHUMA ANOTAÇÃO REGISTRADA.</p>
             ) : (
               <div style={{ display: "grid", gap: 10 }}>
-                {notes.map(note => (
-                  <div
-                    key={note.id}
-                    style={{
-                      padding: 12,
-                      background: "#17191a",
-                      border: "1px solid #403b32"
-                    }}
-                  >
-                    <p style={{ whiteSpace: "pre-wrap" }}>
-                      {note.content}
-                    </p>
-                    <small style={{ color: "#999" }}>
-                      {new Date(note.created_at).toLocaleString("pt-BR")}
-                    </small>
-                  </div>
-                ))}
+                {notes.map(note => {
+                  const canDeleteNote =
+                    isAdmin || note.user_id === currentUserId;
+
+                  return (
+                    <div
+                      key={note.id}
+                      style={{
+                        padding: 12,
+                        background: "#17191a",
+                        border: "1px solid #403b32"
+                      }}
+                    >
+                      <p style={{ whiteSpace: "pre-wrap" }}>
+                        {note.content}
+                      </p>
+
+                      <small style={{ color: "#999" }}>
+                        {new Date(note.created_at).toLocaleString("pt-BR")}
+                      </small>
+
+                      {canDeleteNote && (
+                        <div style={{ marginTop: 10 }}>
+                          <button
+                            style={{
+                              ...buttonStyle,
+                              color: "#e5a09a",
+                              borderColor: "#8b3838",
+                              padding: "8px 11px",
+                              opacity: deletingNote === note.id ? 0.5 : 1
+                            }}
+                            disabled={deletingNote !== "" || deletingNote === note.id}
+                            onClick={() => void deleteNote(note)}
+                          >
+                            {deletingNote === note.id
+                              ? "EXCLUINDO..."
+                              : "EXCLUIR ANOTAÇÃO"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
