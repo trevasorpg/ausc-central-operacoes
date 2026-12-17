@@ -418,9 +418,13 @@ export function MapCanvas() {
         .eq("id", 1);
 
       if (error) {
-        console.error("Erro ao iniciar viagem:", error);
-        setMessage("Não foi possível iniciar a viagem.");
-        return;
+  console.error("Erro ao iniciar viagem:", error);
+
+  setMessage(
+    `ERRO SUPABASE: ${error.message} (Código: ${error.code})`
+  );
+
+  return;
       }
 
       tripRef.current = newTrip;
