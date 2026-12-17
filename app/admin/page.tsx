@@ -11,6 +11,8 @@ type Theatre = {
   city: string;
   state: string;
   watch_status: string;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 type WatchRequest = {
@@ -327,8 +329,47 @@ export default function AdminPage() {
       return;
     }
 
+    // BUSCAR AS COORDENADAS DO TEATRO SELECIONADO
+    const { data: theatre, error: theatreError } = await supabase
+      .from("theatres")
+      .select("id,name,latitude,longitude")
+      .eq("id", newAttackTheatre)
+      .single();
+
+    if (theatreError || !theatre) {
+      setNotice("Não foi possível localizar o teatro selecionado.");
+      return;
+    }
+
+    if (
+      theatre.latitude === null ||
+      theatre.longitude === null
+    ) {
+      setNotice(
+        "Este teatro ainda não possui coordenadas cadastradas."
+      );
+      return;
+    }
+
+    // LOCALIZAR A FICHA ORIGINAL DA INC-333
+    const { data: incident333, error: incidentLookupError } =
+      await supabase
+        .from("incidents")
+        .select("id,latitude,longitude")
+        .eq("code", "INC-333")
+        .maybeSingle();
+
+    if (incidentLookupError || !incident333) {
+      setNotice(
+        "Não foi possível localizar a ficha da INC-333. " +
+        (incidentLookupError?.message || "")
+      );
+      return;
+    }
+
     const { data: userData } = await supabase.auth.getUser();
 
+    // REGISTRAR A INVASÃO
     const { error: attackError } = await supabase
       .from("theatre_attacks")
       .insert({
@@ -344,46 +385,20 @@ export default function AdminPage() {
       return;
     }
 
-    // REVELAÇÃO AUTOMÁTICA DA INC-333 NO MAPA
-    const { data: incident333, error: incidentLookupError } = await supabase
-      .from("incidents")
-      .select("id,latitude,longitude")
-      .eq("code", "INC-333")
-      .maybeSingle();
-
-    if (incidentLookupError) {
-      setNotice(
-        "Ataque registrado, mas não foi possível localizar a INC-333: " +
-        incidentLookupError.message
-      );
-      await loadTheatreData();
-      return;
-    }
-
-    if (!incident333) {
-      setNotice(
-        "Ataque registrado, mas a ficha INC-333 não foi encontrada no banco."
-      );
-      await loadTheatreData();
-      return;
-    }
-
-    const latitude = incident333.latitude ?? 39.5;
-    const longitude = incident333.longitude ?? -98.35;
-
+    // POSICIONAR E REVELAR A INC-333 NO TEATRO INVADIDO
     const { error: revealError } = await supabase
       .from("incidents")
       .update({
         on_us_map: true,
-        latitude,
-        longitude,
+        latitude: theatre.latitude,
+        longitude: theatre.longitude,
         updated_at: new Date().toISOString()
       })
       .eq("id", incident333.id);
 
     if (revealError) {
       setNotice(
-        "Ataque registrado, mas houve falha ao revelar a INC-333: " +
+        "A invasão foi registrada, mas houve falha ao posicionar a INC-333: " +
         revealError.message
       );
       await loadTheatreData();
@@ -393,15 +408,20 @@ export default function AdminPage() {
     setIncidents((old) =>
       old.map((incident) =>
         incident.id === incident333.id
-          ? { ...incident, latitude, longitude }
+          ? {
+              ...incident,
+              latitude: theatre.latitude,
+              longitude: theatre.longitude
+            }
           : incident
       )
     );
 
     setNewAttackTheatre("");
     setNewAttackDescription("");
+
     setNotice(
-      "Invasão registrada. INC-333 revelada no mapa. O alarme ainda não foi acionado."
+      `Invasão registrada em ${theatre.name}. INC-333 posicionada no teatro para todos os operadores. O alarme ainda não foi acionado.`
     );
 
     await loadTheatreData();
@@ -678,8 +698,8 @@ export default function AdminPage() {
 
         <article className="admin-card">
           <p>
-            O registro de uma invasão da INC-333 revela automaticamente
-            o incidente no mapa. O alarme continua sendo acionado
+            O registro de uma invasão posiciona automaticamente a INC-333
+            no teatro selecionado. O alarme continua sendo acionado
             manualmente pela administração.
           </p>
 
