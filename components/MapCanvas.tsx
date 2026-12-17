@@ -661,8 +661,168 @@ return () => {
     };
   }, [applyOperationState]);
 
+  
   useEffect(() => {
-    if (!trip && !movingIncident) return;
+    const client = supabase;
+
+    if (!client) {
+      setMessage("Supabase não está configurado.");
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    let channel: ReturnType<typeof client.channel> | null = null;
+
+    const load = async () => {
+      const { data: sessionData } = await client.auth.getSession();
+      if (!active) return;
+
+      let admin = false;
+
+      if (sessionData.session) {
+        const { data: role } = await client.rpc("current_user_role");
+        admin = role === "admin";
+
+        if (active) {
+          isAdminRef.current = admin;
+          setIsAdmin(admin);
+        }
+      }
+
+      const [
+        { data: state, error: stateError },
+        { data: incidentRows, error: incidentsError }
+      ] = await Promise.all([
+        client.from("operation_state").select("*").eq("id", 1).maybeSingle(),
+        client.from("incidents").select("*")
+      ]);
+
+      if (!active) return;
+
+      if (stateError) console.error("Erro ao carregar estado do mapa:", stateError);
+      if (incidentsError) console.error("Erro ao carregar incidentes:", incidentsError);
+
+      if (state) applyOperationState(state as OperationState);
+
+      let rows = (incidentRows ?? []) as Incident[];
+      setIncidents(rows);
+      setLoading(false);
+
+      if (admin) {
+        const unpositioned = rows.filter(item =>
+          item.code !== "INC-997" &&
+          item.on_us_map &&
+          item.latitude === null &&
+          item.longitude === null &&
+          !item.incident_trip_active
+        );
+
+        for (const item of unpositioned) {
+          if (!active) return;
+
+          const { error } = await client
+            .from("incidents")
+            .update({
+              latitude: INITIAL_POSITION[1],
+              longitude: INITIAL_POSITION[0]
+            })
+            .eq("id", item.id);
+
+          if (!error) {
+            rows = rows.map(row =>
+              row.id === item.id
+                ? {
+                    ...row,
+                    latitude: INITIAL_POSITION[1],
+                    longitude: INITIAL_POSITION[0]
+                  }
+                : row
+            );
+          }
+        }
+
+        if (active) setIncidents(rows);
+      }
+
+      channel = client.channel("ausc-map-sync")
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "operation_state",
+            filter: "id=eq.1"
+          },
+          payload => {
+            if (active) {
+              applyOperationState(payload.new as OperationState);
+            }
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "incidents"
+          },
+          payload => {
+            if (!active) return;
+
+            if (payload.eventType === "DELETE") {
+              const oldRow = payload.old as { id?: string };
+              setIncidents(current =>
+                current.filter(item => item.id !== oldRow.id)
+              );
+              return;
+            }
+
+            const next = payload.new as Incident;
+
+            setIncidents(current => {
+              const exists = current.some(item => item.id === next.id);
+
+              return exists
+                ? current.map(item =>
+                    item.id === next.id ? { ...item, ...next } : item
+                  )
+                : [...current, next];
+            });
+
+            if (
+              isAdminRef.current &&
+              next.code !== "INC-997" &&
+              next.on_us_map &&
+              next.latitude === null &&
+              next.longitude === null &&
+              !next.incident_trip_active
+            ) {
+              void client.from("incidents").update({
+                latitude: INITIAL_POSITION[1],
+                longitude: INITIAL_POSITION[0]
+              }).eq("id", next.id);
+            }
+          }
+        )
+        .subscribe();
+
+      if (!active && channel) {
+        void client.removeChannel(channel);
+      }
+    };
+
+    void load();
+
+    return () => {
+      active = false;
+
+      if (channel) {
+        void client.removeChannel(channel);
+      }
+    };
+  }, [applyOperationState]);
+
     const timer = window.setInterval(() => {
       if (trip) {
         const nextProgress = clamp((Date.now() - trip.startedAt) / trip.durationMs, 0, 1);
