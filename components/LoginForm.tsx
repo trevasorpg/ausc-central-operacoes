@@ -20,7 +20,7 @@ const loadingSteps = [
   { progress: 100, message: "ACESSO AUTORIZADO." }
 ];
 
-const loadingDelays = [250, 750, 1250, 1800, 2350, 2950, 3650];
+const loadingDelays = [500, 1800, 3100, 4400, 5700, 7200, 8500];
 
 export function LoginForm() {
   const [mode, setMode] = useState<"operator" | "admin">("operator");
