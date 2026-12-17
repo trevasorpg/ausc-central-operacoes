@@ -663,6 +663,7 @@ return () => {
 
   
  
+  
   useEffect(() => {
     const client = supabase;
 
@@ -746,6 +747,8 @@ return () => {
         if (active) setIncidents(rows);
       }
 
+      if (!active) return;
+
       channel = client.channel("ausc-map-sync")
         .on(
           "postgres_changes",
@@ -807,10 +810,6 @@ return () => {
           }
         )
         .subscribe();
-
-      if (!active && channel) {
-        void client.removeChannel(channel);
-      }
     };
 
     void load();
@@ -824,88 +823,45 @@ return () => {
     };
   }, [applyOperationState]);
 
-            }
-          }
-        )
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "incidents"
-          },
-          payload => {
-            if (!active) return;
-
-            if (payload.eventType === "DELETE") {
-              const oldRow = payload.old as { id?: string };
-              setIncidents(current =>
-                current.filter(item => item.id !== oldRow.id)
-              );
-              return;
-            }
-
-            const next = payload.new as Incident;
-
-            setIncidents(current => {
-              const exists = current.some(item => item.id === next.id);
-
-              return exists
-                ? current.map(item =>
-                    item.id === next.id ? { ...item, ...next } : item
-                  )
-                : [...current, next];
-            });
-
-            if (
-              isAdminRef.current &&
-              next.code !== "INC-997" &&
-              next.on_us_map &&
-              next.latitude === null &&
-              next.longitude === null &&
-              !next.incident_trip_active
-            ) {
-              void client.from("incidents").update({
-                latitude: INITIAL_POSITION[1],
-                longitude: INITIAL_POSITION[0]
-              }).eq("id", next.id);
-            }
-          }
-        )
-        .subscribe();
-
-      if (!active && channel) {
-        void client.removeChannel(channel);
-      }
-    };
-
-    void load();
-
-    return () => {
-      active = false;
-
-      if (channel) {
-        void client.removeChannel(channel);
-      }
-    };
-  }, [applyOperationState]);
+  useEffect(() => {
+    if (!trip && !movingIncident) return;
 
     const timer = window.setInterval(() => {
       if (trip) {
-        const nextProgress = clamp((Date.now() - trip.startedAt) / trip.durationMs, 0, 1);
+        const nextProgress = clamp(
+          (Date.now() - trip.startedAt) / trip.durationMs,
+          0,
+          1
+        );
+
         setProgress(nextProgress);
-        if (nextProgress >= 1 && isAdmin) void finishTrip(trip);
+
+        if (nextProgress >= 1 && isAdmin) {
+          void finishTrip(trip);
+        }
       }
+
       if (movingIncident) {
         const startedAt = movingIncident.trip_started_at
           ? new Date(movingIncident.trip_started_at).getTime()
           : Date.now();
+
         const duration = movingIncident.trip_duration_ms ?? 5000;
-        const nextProgress = clamp((Date.now() - startedAt) / duration, 0, 1);
+
+        const nextProgress = clamp(
+          (Date.now() - startedAt) / duration,
+          0,
+          1
+        );
+
         setIncidentProgress(nextProgress);
-        if (nextProgress >= 1 && isAdmin) void finishIncidentTrip(movingIncident);
+
+        if (nextProgress >= 1 && isAdmin) {
+          void finishIncidentTrip(movingIncident);
+        }
       }
     }, 50);
+
     return () => window.clearInterval(timer);
   }, [trip, movingIncident, isAdmin, finishTrip, finishIncidentTrip]);
 
