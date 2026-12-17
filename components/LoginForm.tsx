@@ -24,12 +24,22 @@ export function LoginForm() {
     } else {
       const {data,error} = await supabase.auth.signInWithPassword({email,password});
       if(error || !data.user) { setMessage(error?.message || "Acesso negado."); setBusy(false); return; }
-      const {data:profile,error:profileError} = await supabase.from("profiles").select("role").eq("id",data.user.id).single();
-      if(profileError || profile?.role !== "admin") {
-        await supabase.auth.signOut();
-        setMessage("Esta conta não possui autorização administrativa.");
-        setBusy(false); return;
-      }
+      const { data: role, error: roleError } = await supabase.rpc("current_user_role");
+
+if(roleError || role !== "admin") {
+  console.error("Erro na autorização:", roleError);
+  console.error("Função retornou:", role);
+
+  await supabase.auth.signOut();
+  setMessage(
+    roleError
+      ? "Erro ao verificar autorização: " + roleError.message
+      : "Acesso negado. Função detectada: " + String(role)
+  );
+
+  setBusy(false);
+  return;
+}
       router.push("/admin");
     }
     setBusy(false);
