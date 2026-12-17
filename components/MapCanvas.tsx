@@ -164,7 +164,7 @@ export function MapCanvas() {
   const [loading, setLoading] = useState(true);
 
   const positionRef = useRef<[number, number]>(INITIAL_POSITION);
-
+const markerRef = useRef<SVGGElement | null>(null);
   const savePosition = useCallback(async () => {
     if (!supabase || !isAdmin) return;
 
