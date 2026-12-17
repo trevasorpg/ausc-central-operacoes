@@ -635,6 +635,7 @@ export function MapCanvas() {
             });
             if (isAdminRef.current && next.code !== "INC-997" && next.on_us_map &&
               next.latitude === null && next.longitude === null && !next.incident_trip_active) {
+              if (!supabase) return;
               void supabase.from("incidents").update({
                 latitude: INITIAL_POSITION[1],
                 longitude: INITIAL_POSITION[0]
