@@ -66,16 +66,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
     let cancelled = false;
 
     async function refreshAlarms() {
-      const { data, error } = await client
-        .from("theatre_attacks")
-        .select("id")
-        .eq("status", "active")
-        .eq("alarm_active", true);
+  const { data, error } = await client
+    .from("theatre_attacks")
+    .select("id, theatres!inner(watch_status)")
+    .eq("status", "active")
+    .eq("alarm_active", true)
+    .eq("theatres.watch_status", "installed");
 
-      if (!error && !cancelled) {
-        setHasActiveAlarm((data?.length ?? 0) > 0);
-      }
-    }
+  if (!error && !cancelled) {
+    setHasActiveAlarm((data?.length ?? 0) > 0);
+  }
+}
 
     refreshAlarms();
 
