@@ -2,7 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 
 type Incident = {
@@ -176,6 +176,53 @@ function validateImage(file: File) {
   }
 
   return null;
+}
+
+/* COMPONENTE VISUAL DAS INFORMAÇÕES DO DOSSIÊ */
+
+function DossierInfo({
+  title,
+  children
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div style={{ margin: "22px 0" }}>
+      <h3
+        style={{
+          color: "#c9a86a",
+          fontSize: 13,
+          fontWeight: 800,
+          letterSpacing: 1.8,
+          margin: "0 0 10px",
+          textTransform: "uppercase",
+          borderLeft: "3px solid #a88b55",
+          paddingLeft: 11
+        }}
+      >
+        {title}
+      </h3>
+
+      <div
+        style={{
+          background: "#17191a",
+          border: "1px solid #514a3c",
+          borderRadius: 5,
+          padding: "15px 17px",
+          color: "#e0d9c9",
+          fontSize: 14,
+          lineHeight: 1.8,
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          minHeight: 45,
+          boxShadow: "inset 0 1px 4px rgba(0,0,0,.25)"
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 const capturedPhotoStyle: CSSProperties = {
@@ -1485,23 +1532,23 @@ export default function IncidentesPage() {
               />
             )}
 
-            <h3>DESCRIÇÃO</h3>
-            <p style={{ whiteSpace: "pre-wrap" }}>
+            {/* INFORMAÇÕES DO DOSSIÊ COM NOVO VISUAL */}
+
+            <DossierInfo title="DESCRIÇÃO">
               {selected.description || "NÃO DISPONÍVEL."}
-            </p>
+            </DossierInfo>
 
-            <h3>HABILIDADES E CAPACIDADES</h3>
-            <p style={{ whiteSpace: "pre-wrap" }}>
+            <DossierInfo title="HABILIDADES E CAPACIDADES">
               {selected.abilities || "NÃO DISPONÍVEL."}
-            </p>
+            </DossierInfo>
 
-            <h3>PROCEDIMENTOS DE CONTENÇÃO</h3>
-            <p style={{ whiteSpace: "pre-wrap" }}>
+            <DossierInfo title="PROCEDIMENTOS DE CONTENÇÃO">
               {selected.handling || "NÃO DISPONÍVEL."}
-            </p>
+            </DossierInfo>
 
-            <h3>VÍTIMAS CASO NÃO SEJA CAPTURADO</h3>
-            <p>{selected.victims_if_uncaptured || "NÃO INFORMADO."}</p>
+            <DossierInfo title="VÍTIMAS CASO NÃO SEJA CAPTURADO">
+              {selected.victims_if_uncaptured || "NÃO INFORMADO."}
+            </DossierInfo>
 
             <hr style={{ borderColor: "#514a3c", margin: "25px 0" }} />
 
@@ -1757,8 +1804,9 @@ export default function IncidentesPage() {
               )}
             </div>
 
-            <h3>STATUS</h3>
-            <p>{selected.status}</p>
+            <DossierInfo title="STATUS">
+              {selected.status}
+            </DossierInfo>
 
             <div style={{
               display: "flex",
