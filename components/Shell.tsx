@@ -9,7 +9,6 @@ import {
   Map,
   FolderLock,
   RadioTower,
-  Shield,
   Wifi,
   LogOut,
   Volume2,
@@ -29,31 +28,55 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [hasActiveAlarm, setHasActiveAlarm] = useState(false);
 
   const audioContextRef = useRef<AudioContext | null>(null);
 
+  // Verifica a sessão e acompanha alterações na autenticação.
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setAuthChecked(true);
+      return;
+    }
 
     const client = supabase;
+    let cancelled = false;
 
-    client.auth.getSession().then(({ data }) => {
+    client.auth.getSession().then(({ data, error }) => {
+      if (cancelled) return;
+
+      if (error) {
+        console.error("Erro ao verificar sessão:", error);
+      }
+
       setIsAuthenticated(!!data.session);
+      setAuthChecked(true);
     });
 
     const {
       data: { subscription }
     } = client.auth.onAuthStateChange((_event, session) => {
       setIsAuthenticated(!!session);
+      setAuthChecked(true);
     });
 
     return () => {
+      cancelled = true;
       subscription.unsubscribe();
     };
   }, []);
+
+  // Impede o acesso às páginas internas sem autenticação.
+  useEffect(() => {
+    if (!authChecked) return;
+
+    if (!isAuthenticated && path !== "/login") {
+      router.replace("/login");
+    }
+  }, [authChecked, isAuthenticated, path, router]);
 
   // Consulta os alarmes ativos e acompanha alterações em tempo real.
   useEffect(() => {
@@ -66,17 +89,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
     let cancelled = false;
 
     async function refreshAlarms() {
-  const { data, error } = await client
-    .from("theatre_attacks")
-    .select("id, theatres!inner(watch_status)")
-    .eq("status", "active")
-    .eq("alarm_active", true)
-    .eq("theatres.watch_status", "installed");
+      const { data, error } = await client
+        .from("theatre_attacks")
+        .select("id, theatres!inner(watch_status)")
+        .eq("status", "active")
+        .eq("alarm_active", true)
+        .eq("theatres.watch_status", "installed");
 
-  if (!error && !cancelled) {
-    setHasActiveAlarm((data?.length ?? 0) > 0);
-  }
-}
+      if (!error && !cancelled) {
+        setHasActiveAlarm((data?.length ?? 0) > 0);
+      }
+    }
 
     refreshAlarms();
 
@@ -121,7 +144,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
     modulation.frequency.value = 0.8;
 
     modulationGain.gain.value = 250;
-
     volume.gain.value = 0.08;
 
     modulation.connect(modulationGain);
@@ -191,10 +213,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
     setIsAuthenticated(false);
     setSoundEnabled(false);
+
     router.replace("/login");
     router.refresh();
+
     setLoggingOut(false);
   }
+
+  const showNavigation = isAuthenticated && path !== "/login";
 
   return (
     <div className="app-shell">
@@ -229,61 +255,54 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <nav className="nav">
-        {links.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            className={
-              path.startsWith(href)
-                ? "nav-link active"
-                : "nav-link"
-            }
+      {showNavigation && (
+        <nav className="nav">
+          {links.map(({ href, label, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className={
+                path.startsWith(href)
+                  ? "nav-link active"
+                  : "nav-link"
+              }
+            >
+              <Icon size={16} />
+              {label}
+            </Link>
+          ))}
+
+          <button
+            type="button"
+            className="nav-link"
+            onClick={handleToggleSound}
+            aria-pressed={soundEnabled}
+            style={{
+              color: soundEnabled ? "#69d69a" : "#e8bd62",
+              cursor: "pointer"
+            }}
           >
-            <Icon size={16} />
-            {label}
-          </Link>
-        ))}
+            {soundEnabled ? (
+              <Volume2 size={16} />
+            ) : (
+              <VolumeX size={16} />
+            )}
+            {soundEnabled ? "SOM ATIVADO" : "ATIVAR SOM DE EMERGÊNCIA"}
+          </button>
 
-        <Link href="/login" className="nav-link admin-link">
-          <Shield size={16} />
-          Acesso administrativo
-        </Link>
+          <button
+            type="button"
+            className="nav-link"
+            onClick={handleLogout}
+            disabled={loggingOut}
+          >
+            <LogOut size={16} />
+            {loggingOut ? "SAINDO..." : "ENCERRAR SESSÃO"}
+          </button>
+        </nav>
+      )}
 
-        {isAuthenticated && (
-          <>
-            <button
-              type="button"
-              className="nav-link"
-              onClick={handleToggleSound}
-              aria-pressed={soundEnabled}
-              style={{
-                color: soundEnabled ? "#69d69a" : "#e8bd62",
-                cursor: "pointer"
-              }}
-            >
-              {soundEnabled ? (
-                <Volume2 size={16} />
-              ) : (
-                <VolumeX size={16} />
-              )}
-              {soundEnabled ? "SOM ATIVADO" : "ATIVAR SOM DE EMERGÊNCIA"}
-            </button>
-
-            <button
-              type="button"
-              className="nav-link"
-              onClick={handleLogout}
-              disabled={loggingOut}
-            >
-              <LogOut size={16} />
-              {loggingOut ? "SAINDO..." : "ENCERRAR SESSÃO"}
-            </button>
-          </>
-        )}
-      </nav>
-
-      {isAuthenticated && hasActiveAlarm && (
+      {showNavigation && hasActiveAlarm && (
         <div
           role="alert"
           style={{
