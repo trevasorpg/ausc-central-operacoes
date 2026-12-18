@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -31,10 +30,26 @@ type Attack = {
   created_at: string;
 };
 
+type WatchCapacity = {
+  installed_count: number;
+  pending_count: number;
+  slots_used: number;
+  max_slots: number;
+};
+
+const DEFAULT_CAPACITY: WatchCapacity = {
+  installed_count: 0,
+  pending_count: 0,
+  slots_used: 0,
+  max_slots: 5
+};
+
 export default function TeatrosPage() {
   const [theatres, setTheatres] = useState<Theatre[]>([]);
   const [requests, setRequests] = useState<WatchRequest[]>([]);
   const [attacks, setAttacks] = useState<Attack[]>([]);
+  const [capacity, setCapacity] = useState<WatchCapacity>(DEFAULT_CAPACITY);
+
   const [userId, setUserId] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
@@ -60,18 +75,27 @@ export default function TeatrosPage() {
     const [
       theatreResult,
       requestResult,
-      attackResult
+      attackResult,
+      capacityResult
     ] = await Promise.all([
-      supabase.from("theatres").select("*").order("state").order("city"),
+      supabase
+        .from("theatres")
+        .select("*")
+        .order("state")
+        .order("city"),
+
       supabase
         .from("theatre_watch_requests")
         .select("*")
         .eq("requested_by", userData.user.id)
         .order("created_at", { ascending: false }),
+
       supabase
         .from("theatre_attacks")
         .select("*")
-        .order("created_at", { ascending: false })
+        .order("created_at", { ascending: false }),
+
+      supabase.rpc("get_theatre_watch_capacity")
     ]);
 
     if (theatreResult.error) {
@@ -92,6 +116,15 @@ export default function TeatrosPage() {
       setAttacks(attackResult.data || []);
     }
 
+    if (capacityResult.error) {
+      setNotice(
+        "Falha ao consultar vagas de vigilância: " +
+        capacityResult.error.message
+      );
+    } else if (capacityResult.data) {
+      setCapacity(capacityResult.data as WatchCapacity);
+    }
+
     setLoading(false);
   }, []);
 
@@ -100,7 +133,9 @@ export default function TeatrosPage() {
 
     if (!supabase) return;
 
-    const channel = supabase
+    const client = supabase;
+
+    const channel = client
       .channel("theatre-operator-updates")
       .on(
         "postgres_changes",
@@ -120,7 +155,7 @@ export default function TeatrosPage() {
       .subscribe();
 
     return () => {
-      supabase?.removeChannel(channel);
+      client.removeChannel(channel);
     };
   }, [loadData]);
 
@@ -136,7 +171,9 @@ export default function TeatrosPage() {
     );
 
     if (existing) {
-      setNotice("Já existe uma solicitação pendente para este estabelecimento.");
+      setNotice(
+        "Já existe uma solicitação pendente para este estabelecimento."
+      );
       return;
     }
 
@@ -145,16 +182,23 @@ export default function TeatrosPage() {
       return;
     }
 
-    const { error } = await supabase
-      .from("theatre_watch_requests")
-      .insert({
-        theatre_id: theatre.id,
-        requested_by: userId,
-        status: "pending"
-      });
+    if (capacity.slots_used >= capacity.max_slots) {
+      setNotice(
+        "Limite de cinco vigias atingido. Aguarde a liberação de uma vaga."
+      );
+      return;
+    }
+
+    const { error } = await supabase.rpc(
+      "request_theatre_watch",
+      {
+        p_theatre_id: theatre.id
+      }
+    );
 
     if (error) {
       setNotice("Não foi possível enviar a solicitação: " + error.message);
+      await loadData();
       return;
     }
 
@@ -197,6 +241,11 @@ export default function TeatrosPage() {
     );
   });
 
+  const slotsAvailable = Math.max(
+    0,
+    capacity.max_slots - capacity.slots_used
+  );
+
   return (
     <section className="content-page">
       <div className="eyebrow">FIELD SURVEILLANCE / CULTURAL VENUES</div>
@@ -215,18 +264,23 @@ export default function TeatrosPage() {
       )}
 
       {activeAlarms.length > 0 && (
-        <article className="admin-card" style={{
-          border: "1px solid #b83232",
-          marginBottom: 20
-        }}>
+        <article
+          className="admin-card"
+          style={{
+            border: "1px solid #b83232",
+            marginBottom: 20
+          }}
+        >
           <h2 style={{ color: "#e05252" }}>
             ⚠ ALERTA DE EMERGÊNCIA ATIVO
           </h2>
+
           {activeAlarms.map((attack) => (
             <p key={attack.id}>
               {getTheatreName(attack.theatre_id)} — ALARME ACIONADO
             </p>
           ))}
+
           <p>
             A administração foi notificada. Aguarde novas instruções.
           </p>
@@ -244,8 +298,22 @@ export default function TeatrosPage() {
         <article className="admin-card">
           <h2>VIGIAS INSTALADOS</h2>
           <p>
-            {theatres.filter((theatre) => theatre.watch_status === "installed").length}
-            {" "}estabelecimentos possuem vigilância.
+            {capacity.installed_count} estabelecimento(s) possuem vigilância.
+          </p>
+        </article>
+
+        <article className="admin-card">
+          <h2>VAGAS DE VIGILÂNCIA</h2>
+          <strong>
+            {capacity.slots_used}/{capacity.max_slots}
+          </strong>
+          <p>
+            {capacity.pending_count} solicitação(ões) pendente(s).
+          </p>
+          <p>
+            {slotsAvailable > 0
+              ? `${slotsAvailable} vaga(s) disponível(is).`
+              : "LIMITE DE INSTALAÇÕES ATINGIDO."}
           </p>
         </article>
 
@@ -255,13 +323,15 @@ export default function TeatrosPage() {
         </article>
       </div>
 
-      <div style={{
-        display: "flex",
-        flexWrap: "wrap",
-        gap: 10,
-        alignItems: "center",
-        margin: "28px 0 18px"
-      }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 10,
+          alignItems: "center",
+          margin: "28px 0 18px"
+        }}
+      >
         <h2 style={{ margin: 0 }}>ESTABELECIMENTOS</h2>
 
         <select
@@ -292,6 +362,9 @@ export default function TeatrosPage() {
             const theatreAttacks = attacks.filter(
               (attack) => attack.theatre_id === theatre.id
             );
+
+            const limitReached =
+              capacity.slots_used >= capacity.max_slots;
 
             return (
               <article className="admin-card" key={theatre.id}>
@@ -345,7 +418,8 @@ export default function TeatrosPage() {
                   style={{ marginTop: 12 }}
                   disabled={
                     theatre.watch_status === "installed" ||
-                    !!pendingRequest
+                    !!pendingRequest ||
+                    limitReached
                   }
                   onClick={() => requestWatch(theatre)}
                 >
@@ -353,7 +427,9 @@ export default function TeatrosPage() {
                     ? "VIGIA JÁ INSTALADO"
                     : pendingRequest
                       ? "SOLICITAÇÃO ENVIADA"
-                      : "SOLICITAR INSTALAÇÃO DE VIGIA"}
+                      : limitReached
+                        ? "LIMITE DE 5 VIGIAS ATINGIDO"
+                        : "SOLICITAR INSTALAÇÃO DE VIGIA"}
                 </button>
               </article>
             );
@@ -374,6 +450,7 @@ export default function TeatrosPage() {
             {requests.map((request) => (
               <article className="admin-card" key={request.id}>
                 <h2>{getTheatreName(request.theatre_id)}</h2>
+
                 <p>
                   SITUAÇÃO:{" "}
                   <strong>
@@ -384,6 +461,7 @@ export default function TeatrosPage() {
                         : "REJEITADA"}
                   </strong>
                 </p>
+
                 <p>
                   DATA: {new Date(request.created_at).toLocaleString("pt-BR")}
                 </p>
