@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -40,6 +39,20 @@ type Incident = {
   longitude: number | null;
 };
 
+type WatchCapacity = {
+  installed_count: number;
+  pending_count: number;
+  slots_used: number;
+  max_slots: number;
+};
+
+const DEFAULT_CAPACITY: WatchCapacity = {
+  installed_count: 0,
+  pending_count: 0,
+  slots_used: 0,
+  max_slots: 5
+};
+
 export default function AdminPage() {
   const router = useRouter();
 
@@ -55,7 +68,10 @@ export default function AdminPage() {
   const [theatres, setTheatres] = useState<Theatre[]>([]);
   const [requests, setRequests] = useState<WatchRequest[]>([]);
   const [attacks, setAttacks] = useState<Attack[]>([]);
+  const [capacity, setCapacity] = useState<WatchCapacity>(DEFAULT_CAPACITY);
+
   const [deletingAttack, setDeletingAttack] = useState("");
+  const [removingWatch, setRemovingWatch] = useState("");
 
   const [newAttackTheatre, setNewAttackTheatre] = useState("");
   const [newAttackDescription, setNewAttackDescription] = useState("");
@@ -63,18 +79,29 @@ export default function AdminPage() {
   const loadTheatreData = useCallback(async () => {
     if (!supabase) return;
 
-    const [theatreResult, requestResult, attackResult] =
-      await Promise.all([
-        supabase.from("theatres").select("*").order("name"),
-        supabase
-          .from("theatre_watch_requests")
-          .select("*")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("theatre_attacks")
-          .select("*")
-          .order("created_at", { ascending: false })
-      ]);
+    const [
+      theatreResult,
+      requestResult,
+      attackResult,
+      capacityResult
+    ] = await Promise.all([
+      supabase
+        .from("theatres")
+        .select("*")
+        .order("name"),
+
+      supabase
+        .from("theatre_watch_requests")
+        .select("*")
+        .order("created_at", { ascending: false }),
+
+      supabase
+        .from("theatre_attacks")
+        .select("*")
+        .order("created_at", { ascending: false }),
+
+      supabase.rpc("get_theatre_watch_capacity")
+    ]);
 
     if (!theatreResult.error) {
       setTheatres(theatreResult.data || []);
@@ -86,6 +113,10 @@ export default function AdminPage() {
 
     if (!attackResult.error) {
       setAttacks(attackResult.data || []);
+    }
+
+    if (!capacityResult.error && capacityResult.data) {
+      setCapacity(capacityResult.data as WatchCapacity);
     }
   }, []);
 
@@ -273,52 +304,73 @@ export default function AdminPage() {
     }
   }
 
+  // APROVAR OU REJEITAR SOLICITAÇÃO
   async function reviewRequest(
     request: WatchRequest,
     approved: boolean
   ) {
     if (!supabase) return;
 
-    const { data: userData } = await supabase.auth.getUser();
+    setNotice("");
 
-    const { error } = await supabase
-      .from("theatre_watch_requests")
-      .update({
-        status: approved ? "approved" : "rejected",
-        reviewed_by: userData.user?.id,
-        reviewed_at: new Date().toISOString()
-      })
-      .eq("id", request.id)
-      .eq("status", "pending");
+    const { error } = await supabase.rpc(
+      "review_theatre_watch_request",
+      {
+        p_request_id: request.id,
+        p_approved: approved
+      }
+    );
 
     if (error) {
-      setNotice("Não foi possível analisar a solicitação: " + error.message);
+      setNotice(
+        "Não foi possível analisar a solicitação: " + error.message
+      );
+      await loadTheatreData();
       return;
-    }
-
-    if (approved) {
-      const { error: theatreError } = await supabase
-        .from("theatres")
-        .update({
-          watch_status: "installed",
-          updated_at: new Date().toISOString()
-        })
-        .eq("id", request.theatre_id);
-
-      if (theatreError) {
-        setNotice(
-          "Solicitação aprovada, mas houve falha ao atualizar o teatro: " +
-          theatreError.message
-        );
-        await loadTheatreData();
-        return;
-      }
     }
 
     setNotice(
       approved
-        ? "Solicitação aprovada. Vigia marcado como instalado."
-        : "Solicitação rejeitada."
+        ? "Solicitação aprovada. Vigia instalado com sucesso."
+        : "Solicitação rejeitada. A vaga foi liberada."
+    );
+
+    await loadTheatreData();
+  }
+
+  // REMOVER VIGIA DE UM ESTABELECIMENTO
+  async function removeWatch(theatre: Theatre) {
+    if (!supabase || removingWatch) return;
+
+    const confirmed = window.confirm(
+      `Deseja realmente remover o vigia de ${theatre.name}?\n\n` +
+      "A vaga será liberada para uma nova solicitação. " +
+      "Eventuais alarmes ativos deste estabelecimento serão silenciados, " +
+      "mas os registros de ataques serão preservados."
+    );
+
+    if (!confirmed) return;
+
+    setRemovingWatch(theatre.id);
+    setNotice("");
+
+    const { error } = await supabase.rpc(
+      "remove_theatre_watch",
+      {
+        p_theatre_id: theatre.id
+      }
+    );
+
+    setRemovingWatch("");
+
+    if (error) {
+      setNotice("Falha ao remover vigia: " + error.message);
+      await loadTheatreData();
+      return;
+    }
+
+    setNotice(
+      `Vigia removido de ${theatre.name}. Uma vaga foi liberada na rede.`
     );
 
     await loadTheatreData();
@@ -546,6 +598,10 @@ export default function AdminPage() {
     (attack) => attack.status === "active"
   );
 
+  const installedTheatres = theatres.filter(
+    (theatre) => theatre.watch_status === "installed"
+  );
+
   return (
     <section className="content-page">
       <div className="eyebrow">COMMAND & CONTROL / ADMIN ONLY</div>
@@ -670,9 +726,29 @@ export default function AdminPage() {
           </article>
 
           <article className="admin-card">
+            <h2>VIGIAS INSTALADOS</h2>
+            <strong>{capacity.installed_count}</strong>
+            <p>ESTABELECIMENTOS MONITORADOS</p>
+          </article>
+
+          <article className="admin-card">
             <h2>SOLICITAÇÕES PENDENTES</h2>
             <strong>{pendingRequests.length}</strong>
             <p>AGUARDANDO ANÁLISE ADMINISTRATIVA</p>
+          </article>
+
+          <article className="admin-card">
+            <h2>VAGAS OCUPADAS</h2>
+            <strong>
+              {capacity.slots_used}/{capacity.max_slots}
+            </strong>
+            <p>
+              {Math.max(
+                0,
+                capacity.max_slots - capacity.slots_used
+              )}{" "}
+              VAGA(S) DISPONÍVEL(IS)
+            </p>
           </article>
 
           <article className="admin-card">
@@ -717,6 +793,53 @@ export default function AdminPage() {
                   onClick={() => reviewRequest(request, false)}
                 >
                   REJEITAR SOLICITAÇÃO
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* VIGIAS INSTALADOS E REMOÇÃO */}
+      <div style={{ marginTop: 35 }}>
+        <div className="eyebrow">ACTIVE SURVEILLANCE NETWORK</div>
+        <h2>GERENCIAR VIGIAS INSTALADOS</h2>
+
+        <p className="lead">
+          REMOVA A VIGILÂNCIA DE UM ESTABELECIMENTO PARA LIBERAR UMA VAGA NA REDE.
+        </p>
+
+        {installedTheatres.length === 0 ? (
+          <div className="empty-state">
+            <p>NENHUM VIGIA INSTALADO NO MOMENTO.</p>
+          </div>
+        ) : (
+          <div className="admin-grid">
+            {installedTheatres.map((theatre) => (
+              <article className="admin-card" key={theatre.id}>
+                <div className="eyebrow">
+                  {theatre.city.toUpperCase()} / {theatre.state}
+                </div>
+
+                <h2>{theatre.name}</h2>
+
+                <p>
+                  STATUS: <strong>VIGIA INSTALADO</strong>
+                </p>
+
+                <button
+                  className="primary-action"
+                  style={{
+                    marginTop: 10,
+                    background: "#8b2525",
+                    borderColor: "#b83232"
+                  }}
+                  onClick={() => removeWatch(theatre)}
+                  disabled={removingWatch !== ""}
+                >
+                  {removingWatch === theatre.id
+                    ? "REMOVENDO VIGIA..."
+                    : "REMOVER VIGIA E LIBERAR VAGA"}
                 </button>
               </article>
             ))}
@@ -857,7 +980,10 @@ export default function AdminPage() {
                     borderColor: "#b83232"
                   }}
                   onClick={() => deleteAttack(attack)}
-                  disabled={deletingAttack === attack.id || deletingAttack !== ""}
+                  disabled={
+                    deletingAttack === attack.id ||
+                    deletingAttack !== ""
+                  }
                 >
                   {deletingAttack === attack.id
                     ? "EXCLUINDO..."
