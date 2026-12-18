@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -33,9 +32,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [authChecked, setAuthChecked] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
-  const [hasActiveAlarm, setHasActiveAlarm] = useState(false);
+
+  // Nomes dos estabelecimentos com alarmes ativos.
+  const [activeAlarmNames, setActiveAlarmNames] = useState<string[]>([]);
 
   const audioContextRef = useRef<AudioContext | null>(null);
+
+  const hasActiveAlarm = activeAlarmNames.length > 0;
 
   // Verifica a sessão e identifica a função do usuário.
   useEffect(() => {
@@ -100,12 +103,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
         setIsAuthenticated(false);
         setUserRole(null);
         setAuthChecked(true);
+        setActiveAlarmNames([]);
         return;
       }
 
       setIsAuthenticated(true);
 
-      // A consulta de função é feita fora do callback de autenticação.
       Promise.resolve().then(() => {
         if (!cancelled) {
           updateAuthentication(session);
@@ -131,7 +134,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // Consulta os alarmes ativos e acompanha alterações em tempo real.
   useEffect(() => {
     if (!supabase || !isAuthenticated) {
-      setHasActiveAlarm(false);
+      setActiveAlarmNames([]);
       return;
     }
 
@@ -141,14 +144,34 @@ export function Shell({ children }: { children: React.ReactNode }) {
     async function refreshAlarms() {
       const { data, error } = await client
         .from("theatre_attacks")
-        .select("id, theatres!inner(watch_status)")
+        .select("id, theatres!inner(name, watch_status)")
         .eq("status", "active")
         .eq("alarm_active", true)
         .eq("theatres.watch_status", "installed");
 
-      if (!error && !cancelled) {
-        setHasActiveAlarm((data?.length ?? 0) > 0);
+      if (error) {
+        console.error("Erro ao consultar alarmes ativos:", error);
+        return;
       }
+
+      if (cancelled) return;
+
+      const names = new Set<string>();
+
+      (data || []).forEach((attack: any) => {
+        const relation = attack.theatres;
+
+        // Trata tanto o retorno como objeto quanto como array.
+        const theatre = Array.isArray(relation)
+          ? relation[0]
+          : relation;
+
+        if (theatre?.name) {
+          names.add(theatre.name);
+        }
+      });
+
+      setActiveAlarmNames(Array.from(names));
     }
 
     refreshAlarms();
@@ -161,6 +184,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
           event: "*",
           schema: "public",
           table: "theatre_attacks"
+        },
+        () => {
+          refreshAlarms();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "theatres"
         },
         () => {
           refreshAlarms();
@@ -264,6 +298,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     setIsAuthenticated(false);
     setUserRole(null);
     setSoundEnabled(false);
+    setActiveAlarmNames([]);
 
     router.replace("/login");
     router.refresh();
@@ -383,6 +418,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             alignItems: "center",
             justifyContent: "center",
             gap: "12px",
+            flexWrap: "wrap",
             fontWeight: 700,
             letterSpacing: "1px",
             textAlign: "center",
@@ -390,8 +426,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
           }}
         >
           <AlertTriangle size={20} />
-          ALERTA DE EMERGÊNCIA — ATAQUE EM TEATRO REGISTRADO
-          {!soundEnabled && " — ATIVE O SOM PARA OUVIR A SIRENE"}
+
+          <span>
+            ALERTA DE EMERGÊNCIA — ATAQUE EM:{" "}
+            {activeAlarmNames.join(" · ")}
+          </span>
+
+          {!soundEnabled && (
+            <span>— ATIVE O SOM PARA OUVIR A SIRENE</span>
+          )}
         </div>
       )}
 
