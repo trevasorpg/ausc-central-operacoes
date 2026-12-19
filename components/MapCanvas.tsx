@@ -102,8 +102,15 @@ function getDistanceKm(a: [number, number], b: [number, number]) {
 
 function getTripDuration(origin: [number, number], destination: [number, number]) {
   const distance = getDistanceKm(origin, destination);
-  // Duração visual da animação (segundos), independente do tempo fictício da campanha.
+  // Duração visual dos deslocamentos de incidentes (3,5 a 12 segundos).
   return Math.min(12000, Math.max(3500, Math.round(3500 + distance * 2)));
+}
+
+function getVanTripDuration(origin: [number, number], destination: [number, number]) {
+  const distance = getDistanceKm(origin, destination);
+  // A van leva de 10 a 20 segundos, aumentando conforme a distância.
+  // A animação é apenas visual e não altera o relógio da campanha.
+  return Math.min(20000, Math.max(10000, Math.round(10000 + distance * 2)));
 }
 
 function getNarrativeEtaHours(origin: [number, number], destination: [number, number]) {
@@ -892,7 +899,7 @@ export function MapCanvas() {
     if (!supabase || !isAdmin || movementStartingRef.current) return;
     movementStartingRef.current = true;
     const startedAt = Date.now();
-    const durationMs = getTripDuration(preview.origin, preview.destination);
+    const durationMs = getVanTripDuration(preview.origin, preview.destination);
     const { error } = await supabase.from("operation_state").update({
       van_trip_active: true,
       van_trip_origin_latitude: preview.origin[1], van_trip_origin_longitude: preview.origin[0],
