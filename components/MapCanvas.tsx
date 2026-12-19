@@ -80,6 +80,9 @@ type MapContentsProps = {
   onStateClick: (geography: any) => void;
   vanPreview: RoutePreview | null;
   incidentPreview: RoutePreview | null;
+  vanTimeRemaining: string;
+  onPauseResumeVan: () => void;
+  onCancelVan: () => void;
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -113,6 +116,11 @@ function formatNarrativeEta(hours: number) {
   if (hours < 24) return `aprox. ${Math.max(1, Math.round(hours))} hora(s)`;
   const days = hours / 24;
   return `aprox. ${days < 2 ? days.toFixed(1).replace('.', ',') : Math.ceil(days)} dia(s)`;
+}
+
+function formatRemainingNarrativeEta(hours: number) {
+  if (hours <= 0.5) return "menos de 1 hora";
+  return formatNarrativeEta(hours);
 }
 
 function quadraticPoint(
@@ -238,7 +246,10 @@ function MapContents({
   onOpenDossier,
   onStateClick,
   vanPreview,
-  incidentPreview
+  incidentPreview,
+  vanTimeRemaining,
+  onPauseResumeVan,
+  onCancelVan
 }: MapContentsProps) {
   const { projection } = useMapContext();
   const originPoint = trip ? projection(trip.origin) : null;
@@ -292,6 +303,32 @@ function MapContents({
       {incidentPreviewStart && incidentPreviewEnd && !moving && (
         <line x1={incidentPreviewStart[0]} y1={incidentPreviewStart[1]} x2={incidentPreviewEnd[0]} y2={incidentPreviewEnd[1]}
           stroke="#e05a50" strokeWidth={3} strokeDasharray="8 7" opacity={0.95} pointerEvents="none" />
+      )}
+
+      {previewStart && previewEnd && !trip && (
+        <g
+          transform={`translate(${(previewStart[0] + previewEnd[0]) / 2}, ${(previewStart[1] + previewEnd[1]) / 2 - 20})`}
+          pointerEvents="none"
+        >
+          <rect x={-104} y={-17} width={208} height={31} rx={7}
+            fill="#17191a" stroke="#d4b66a" strokeWidth={1.8} opacity={0.98} />
+          <text x={0} y={4} textAnchor="middle" fill="#ffe6a3" fontSize={13} fontWeight="bold">
+            VAN · {formatNarrativeEta(vanPreview!.etaHours)}
+          </text>
+        </g>
+      )}
+
+      {isAdmin && incidentPreviewStart && incidentPreviewEnd && !moving && (
+        <g
+          transform={`translate(${(incidentPreviewStart[0] + incidentPreviewEnd[0]) / 2}, ${(incidentPreviewStart[1] + incidentPreviewEnd[1]) / 2 - 20})`}
+          pointerEvents="none"
+        >
+          <rect x={-112} y={-17} width={224} height={31} rx={7}
+            fill="#17191a" stroke="#c94c45" strokeWidth={1.8} opacity={0.98} />
+          <text x={0} y={4} textAnchor="middle" fill="#ffd1c8" fontSize={12} fontWeight="bold">
+            INCIDENTE · {formatNarrativeEta(incidentPreview!.etaHours)}
+          </text>
+        </g>
       )}
 
       {vanTrail.map(dash => (
@@ -497,6 +534,65 @@ function MapContents({
             }}
           />
         </g>
+      )}
+
+      {trip && currentPoint && (
+        <foreignObject
+          x={clamp(currentPoint[0] - 132, 6, 980 - 270)}
+          y={clamp(currentPoint[1] - (isAdmin ? 126 : 77), 6, 600 - (isAdmin ? 118 : 68))}
+          width={264}
+          height={isAdmin ? 112 : 62}
+          style={{ overflow: "visible", pointerEvents: "all" }}
+        >
+          <div
+            xmlns="http://www.w3.org/1999/xhtml"
+            style={{
+              boxSizing: "border-box",
+              width: "264px",
+              padding: "8px 9px",
+              border: "2px solid #d4b66a",
+              borderRadius: "9px",
+              background: "rgba(20, 22, 22, 0.97)",
+              color: "#ffe6a3",
+              fontFamily: "Arial, sans-serif",
+              textAlign: "center",
+              boxShadow: "0 3px 12px rgba(0,0,0,.65)"
+            }}
+          >
+            <div style={{ fontSize: "12px", fontWeight: 800, letterSpacing: "0.7px", marginBottom: isAdmin ? "7px" : "0" }}>
+              {trip.paused ? "VAN PAUSADA" : "VAN EM DESLOCAMENTO"}
+              <div style={{ fontSize: "13px", marginTop: "3px", color: "#fff0c5" }}>
+                FALTA: {vanTimeRemaining}
+              </div>
+            </div>
+            {isAdmin && (
+              <div style={{ display: "flex", gap: "7px", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  onClick={event => { event.stopPropagation(); onPauseResumeVan(); }}
+                  style={{
+                    flex: 1, border: "1px solid #b69b55", borderRadius: "5px",
+                    background: "#39301e", color: "#ffe6a3", padding: "7px 5px",
+                    fontSize: "10px", fontWeight: 800, cursor: "pointer"
+                  }}
+                >
+                  {trip.paused ? "RETOMAR VIAGEM" : "PAUSAR VIAGEM"}
+                </button>
+                <button
+                  type="button"
+                  onClick={event => { event.stopPropagation(); onCancelVan(); }}
+                  style={{
+                    flex: 1, border: "1px solid #b94c45", borderRadius: "5px",
+                    background: "#4a211f", color: "#ffd1c8", padding: "7px 5px",
+                    fontSize: "10px", fontWeight: 800, cursor: "pointer"
+                  }}
+                >
+                  CANCELAR VIAGEM
+                </button>
+              </div>
+            )}
+          </div>
+        </foreignObject>
       )}
     </g>
   );
@@ -1526,6 +1622,17 @@ export function MapCanvas() {
               onStateClick={selectDestination}
               vanPreview={vanPreview}
               incidentPreview={incidentPreview}
+              vanTimeRemaining={trip
+                ? formatRemainingNarrativeEta(getNarrativeEtaHours(
+                    [
+                      trip.origin[0] + (trip.destination[0] - trip.origin[0]) * (trip.paused ? 0 : progress),
+                      trip.origin[1] + (trip.destination[1] - trip.origin[1]) * (trip.paused ? 0 : progress)
+                    ],
+                    trip.destination
+                  ))
+                : "—"}
+              onPauseResumeVan={() => void pauseOrResume()}
+              onCancelVan={() => void cancelTravel()}
             />
           </ComposableMap>
         </div>
@@ -1535,14 +1642,6 @@ export function MapCanvas() {
         <div style={{ marginTop: 10, padding: 12, background: "#1c1d1c", border: "1px dashed #b69b55", color: "#e7d7ad", fontSize: 12 }}>
           <strong>TRAJETO SIMULADO DA VAN</strong><br />
           Tempo estimado: {formatNarrativeEta(vanPreview.etaHours)}. A van ainda não iniciou o deslocamento.
-        </div>
-      )}
-
-      {mapRegion === "usa" && trip && (
-        <div style={{ marginTop: 10, padding: 12, background: "#1c1d1c", border: "1px solid #655b45", color: "#e7d7ad", fontSize: 12 }}>
-          <strong>VAN EM DESLOCAMENTO</strong><br />
-          Tempo narrativo estimado do trajeto: {formatNarrativeEta(getNarrativeEtaHours(trip.origin, trip.destination))}.
-          {trip.paused ? " Viagem pausada." : ""}
         </div>
       )}
 
@@ -1561,11 +1660,14 @@ export function MapCanvas() {
         </div>
       )}
 
-      {isAdmin && mapRegion === "usa" && (trip || movingIncident) && (
+      {isAdmin && mapRegion === "usa" && movingIncident && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-          {trip && <button type="button" onClick={() => void pauseOrResume()} style={toolbarButton(false)}>{trip.paused ? "RETOMAR VIAGEM" : "PAUSAR VIAGEM"}</button>}
-          {movingIncident && <button type="button" onClick={() => void pauseOrResumeIncident()} style={toolbarButton(false)}>{movingIncident.trip_started_at ? "PAUSAR INCIDENTE" : "RETOMAR INCIDENTE"}</button>}
-          <button type="button" onClick={() => void cancelTravel()} style={toolbarButton(false)}>CANCELAR VIAGEM</button>
+          <button type="button" onClick={() => void pauseOrResumeIncident()} style={toolbarButton(false)}>
+            {movingIncident.trip_started_at ? "PAUSAR INCIDENTE" : "RETOMAR INCIDENTE"}
+          </button>
+          <button type="button" onClick={() => void cancelTravel()} style={toolbarButton(false)}>
+            CANCELAR DESLOCAMENTO DO INCIDENTE
+          </button>
         </div>
       )}
 
