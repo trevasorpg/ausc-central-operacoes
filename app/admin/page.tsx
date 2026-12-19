@@ -39,6 +39,23 @@ type Incident = {
   longitude: number | null;
 };
 
+const TRAGEDY_THEATRE_D12 = [
+  "Academy of Music",
+  "Beacon Theatre",
+  "David Geffen Hall",
+  "David H. Koch Theater",
+  "Kings Theatre",
+  "Metropolitan Opera House",
+  "New Jersey Performing Arts Center - Prudential Hall",
+  "Newark Symphony Hall",
+  "Radio City Music Hall",
+  "The Met Philadelphia",
+  "The Theater at Madison Square Garden",
+  "United Palace"
+];
+
+export default function AdminPage() {
+
 type WatchCapacity = {
   installed_count: number;
   pending_count: number;
