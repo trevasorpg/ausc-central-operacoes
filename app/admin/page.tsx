@@ -52,11 +52,10 @@ const TRAGEDY_THEATRE_D12 = [
   "The Met Philadelphia",
   "The Theater at Madison Square Garden",
   "United Palace"
-
+];
 
 export default function AdminPage() {
 
-];
 
 type WatchCapacity = {
   installed_count: number;
