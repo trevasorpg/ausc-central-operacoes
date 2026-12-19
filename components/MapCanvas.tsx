@@ -545,7 +545,6 @@ function MapContents({
           style={{ overflow: "visible", pointerEvents: "all" }}
         >
           <div
-            xmlns="http://www.w3.org/1999/xhtml"
             style={{
               boxSizing: "border-box",
               width: "264px",
