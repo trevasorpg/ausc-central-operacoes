@@ -8,6 +8,7 @@ import {
   Map,
   FolderLock,
   RadioTower,
+  Truck,
   Shield,
   Wifi,
   LogOut,
@@ -20,7 +21,8 @@ import { supabase } from "@/lib/supabase";
 const links = [
   { href: "/mapa", label: "Mapa operacional", icon: Map },
   { href: "/incidentes", label: "Arquivos de incidentes", icon: FolderLock },
-  { href: "/teatros", label: "Monitoramento de teatros", icon: RadioTower }
+  { href: "/teatros", label: "Monitoramento de teatros", icon: RadioTower },
+  { href: "/van", label: "Área da Van", icon: Truck }
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {

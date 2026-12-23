@@ -1,0 +1,128 @@
+.page {
+  min-height: 100%;
+  padding: 18px clamp(12px, 2vw, 30px) 22px;
+  color: #e7d7ad;
+  background: #101112;
+  font-family: Inter, Arial, sans-serif;
+}
+
+.topline { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 auto 13px; max-width: 1800px; }
+.topline h1 { margin: 2px 0 0; color: #e7d7ad; font: 800 clamp(21px, 2vw, 29px)/1 'Barlow Condensed', sans-serif; letter-spacing: 1.8px; }
+.eyebrow { color: #b9a77d; font: 500 9px 'IBM Plex Mono', monospace; letter-spacing: 1.2px; }
+.liveState { display: flex; align-items: center; gap: 8px; color: #92918a; font: 500 9px 'IBM Plex Mono', monospace; letter-spacing: .8px; }
+.liveDot, .offlineDot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #68a47d; box-shadow: 0 0 8px #68a47d; }
+.offlineDot { background: #b02c2c; box-shadow: 0 0 8px #b02c2c; }
+.refreshing { color: #b9a77d; }
+.operationNotice, .inlineError { display: flex; align-items: center; justify-content: center; gap: 9px; max-width: 1800px; margin: 0 auto 10px; padding: 8px 12px; color: #e7d7ad; background: #17191a; border-left: 2px solid #b02c2c; font: 500 9px 'IBM Plex Mono', monospace; letter-spacing: .5px; }
+.inlineError { color: #e7a5a0; }
+.garage { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(310px, .75fr); gap: clamp(16px, 2vw, 32px); max-width: 1800px; margin: 0 auto; }
+.stage { min-width: 0; position: relative; }
+.tabs { display: flex; justify-content: center; gap: 24px; height: 38px; }
+.tab, .tabActive { padding: 0 7px 9px; border: 0; border-bottom: 1px solid transparent; background: transparent; color: #777; font: 600 11px 'IBM Plex Mono', monospace; letter-spacing: 1.4px; cursor: pointer; }
+.tabActive { color: #e7d7ad; border-bottom-color: #b02c2c; }
+.vehicleStage { position: relative; min-height: clamp(330px, 55vh, 650px); display: grid; place-items: center; overflow: hidden; }
+.vehicleImageWrap { position: relative; width: min(100%, 1000px); height: min(55vh, 610px); min-height: 290px; animation: fadeIn .22s ease both; }
+.vehicleImage { object-fit: contain; padding: clamp(15px, 3vw, 46px); }
+.arrow { position: absolute; z-index: 2; display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid #37393a; border-radius: 50%; color: #e7d7ad; background: #101112d9; cursor: pointer; transition: border-color .18s, color .18s, transform .18s; }
+.arrow:hover { color: #fff; border-color: #b02c2c; transform: scale(1.06); }
+.arrowLeft { left: 10px; }
+.arrowRight { right: 10px; }
+.perspectiveLabel { position: absolute; bottom: 22px; left: 50%; display: grid; gap: 5px; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+.perspectiveLabel span { color: #92918a; font: 500 8px 'IBM Plex Mono', monospace; letter-spacing: 1px; }
+.perspectiveLabel strong { font: 700 15px 'Barlow Condensed', sans-serif; letter-spacing: 1.4px; }
+.perspectiveDots { position: absolute; bottom: 2px; left: 50%; display: flex; gap: 9px; transform: translateX(-50%); }
+.dot, .dotActive { width: 7px; height: 7px; padding: 0; border: 1px solid #777; border-radius: 50%; background: transparent; cursor: pointer; }
+.dotActive { border-color: #b02c2c; background: #b02c2c; box-shadow: 0 0 7px #b02c2c; }
+.unmappedDefects { position: absolute; top: 14px; left: 12px; display: flex; align-items: center; gap: 7px; color: #e17b74; font: 500 8px 'IBM Plex Mono', monospace; letter-spacing: .45px; }
+.interiorStage { padding: 3px 0 0; }
+.interiorImageWrap { position: relative; width: 100%; aspect-ratio: 1774 / 887; min-height: 260px; }
+.interiorImage { object-fit: contain; }
+.hotspot, .hotspotActive { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 2px; border: 1px dashed #e7d7ad55; color: transparent; background: #10111208; cursor: pointer; transition: .18s ease; }
+.hotspot:hover, .hotspotActive { border: 1px solid #b02c2c; color: #fff; background: #b02c2c2b; box-shadow: inset 0 0 22px #b02c2c20; }
+.hotspot span, .hotspotActive span { opacity: 0; font: 500 7px 'IBM Plex Mono', monospace; text-align: center; }
+.hotspot:hover span, .hotspotActive span { opacity: 1; }
+.zoneContext { min-height: 54px; display: flex; align-items: center; gap: 10px; margin-top: 8px; color: #92918a; font: 500 9px 'IBM Plex Mono', monospace; }
+.zoneContext > strong { color: #e7d7ad; }
+.zoneContext p { margin: 5px 0; color: #aaa; font: 11px/1.5 Inter, sans-serif; }
+.textButton { border: 0; padding: 5px 0; background: transparent; color: #c7ae75; font: 500 8px 'IBM Plex Mono', monospace; cursor: pointer; }
+.loadingOverlay { position: absolute; z-index: 4; top: 52px; left: 50%; padding: 8px 12px; transform: translateX(-50%); color: #c7ae75; background: #101112dd; font: 500 8px 'IBM Plex Mono', monospace; letter-spacing: .8px; }
+.authLoading { position: fixed; right: 12px; bottom: 36px; z-index: 5; color: #92918a; font: 500 8px 'IBM Plex Mono', monospace; }
+.controls { min-width: 0; border-left: 1px solid #292b2c; padding-left: clamp(13px, 1.5vw, 24px); }
+.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; padding: 7px 0 15px; border-bottom: 1px solid #37393a; }
+.metricMain { grid-column: 1 / -1; }
+.metric, .metricMain { min-width: 0; display: grid; align-content: start; gap: 5px; }
+.metricLabel { color: #92918a; font: 500 8px 'IBM Plex Mono', monospace; letter-spacing: 1px; }
+.metric strong { color: #e7d7ad; font: 700 21px 'Barlow Condensed', sans-serif; }
+.metricMain strong { font-size: 28px; }
+.metric strong small { margin-left: 5px; color: #92918a; font: 500 9px 'IBM Plex Mono', monospace; }
+.metric > small { color: #777; font: 500 8px 'IBM Plex Mono', monospace; }
+.metricDanger { color: #e05750 !important; }
+.meter { height: 3px; margin-top: 2px; background: #37393a; }
+.meter i { display: block; height: 100%; background: #b02c2c; transition: width .25s ease; }
+.warningText { color: #e05750; font: 500 8px 'IBM Plex Mono', monospace; }
+.roleLine { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; color: #777; font: 500 7px 'IBM Plex Mono', monospace; letter-spacing: .5px; }
+.adminBadge, .playerBadge { color: #e5bd6c; }
+.adminBadge { color: #e17b74; }
+.sectionNav { display: flex; flex-wrap: wrap; gap: 3px 12px; padding: 7px 0; border-bottom: 1px solid #37393a; }
+.sectionButton, .sectionActive { display: inline-flex; align-items: center; gap: 5px; padding: 7px 0; border: 0; border-bottom: 1px solid transparent; color: #85847d; background: transparent; font: 500 8px 'IBM Plex Mono', monospace; cursor: pointer; }
+.sectionActive { color: #e7d7ad; border-bottom-color: #b02c2c; }
+.detailArea { max-height: 47vh; overflow: auto; scrollbar-color: #514a3c #101112; scrollbar-width: thin; }
+.detailSection { padding: 12px 0 17px; }
+.detailHeading { display: flex; align-items: center; gap: 9px; color: #c5ad78; }
+.detailHeading h2 { margin: 2px 0 0; color: #e7d7ad; font: 700 18px 'Barlow Condensed', sans-serif; letter-spacing: 1px; }
+.subheading { margin: 12px 0 5px; color: #b9a77d; font: 500 8px 'IBM Plex Mono', monospace; letter-spacing: .7px; }
+.emptyData { margin: 12px 0; color: #777; font: 500 8px/1.6 'IBM Plex Mono', monospace; }
+.recordList { display: grid; gap: 2px; margin-top: 8px; }
+.record { border-bottom: 1px solid #242627; }
+.record summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 1px; color: #ddd3b8; font: 500 9px 'IBM Plex Mono', monospace; cursor: pointer; list-style: none; }
+.record summary::-webkit-details-marker { display: none; }
+.record[open] summary svg { transform: rotate(180deg); }
+.record dl { margin: 0 0 9px; }
+.record dl > div { display: grid; grid-template-columns: minmax(80px, .8fr) minmax(0, 1.2fr); gap: 8px; padding: 4px 0; border-top: 1px solid #1b1d1e; }
+.record dt { color: #76756f; font: 500 7px 'IBM Plex Mono', monospace; overflow-wrap: anywhere; }
+.record dd { margin: 0; color: #c6c2b7; font: 400 9px/1.5 Inter, sans-serif; overflow-wrap: anywhere; }
+.dataError { display: flex; gap: 8px; margin-top: 11px; color: #e17b74; font: 500 8px 'IBM Plex Mono', monospace; }
+.dataError p { margin: 5px 0; color: #ab8782; font: 10px/1.5 Inter, sans-serif; overflow-wrap: anywhere; }
+.policyNote { color: #85847d; font: 9px/1.55 Inter, sans-serif; }
+.blockedActions { display: grid; gap: 5px; margin-top: 10px; }
+.blockedActions button { padding: 8px; border: 1px solid #37393a; color: #777; background: #141516; font: 500 8px 'IBM Plex Mono', monospace; cursor: not-allowed; }
+.blockedActions span { color: #7b7770; font: 500 7px/1.5 'IBM Plex Mono', monospace; }
+.contextHeader { margin: 10px 0; padding: 0 0 10px; border-bottom: 1px solid #37393a; }
+.contextHeader > span { color: #b9a77d; font: 500 8px 'IBM Plex Mono', monospace; }
+.contextHeader > strong { display: block; margin-top: 3px; color: #e7d7ad; font: 700 17px 'Barlow Condensed', sans-serif; }
+.contextHeader p { color: #888; font: 10px/1.5 Inter, sans-serif; }
+.inlineNotice { margin: 10px 0; padding: 9px; border-left: 2px solid #b02c2c; color: #c6b993; background: #17191a; font: 9px/1.5 'IBM Plex Mono', monospace; }
+@keyframes fadeIn { from { opacity: .4; } to { opacity: 1; } }
+
+@media (max-width: 900px) {
+  .garage { grid-template-columns: minmax(0, 1fr); }
+  .vehicleStage { min-height: clamp(300px, 48vh, 540px); }
+  .vehicleImageWrap { height: min(48vh, 540px); }
+  .controls { border-left: 0; border-top: 1px solid #292b2c; padding: 13px 0 0; }
+  .detailArea { max-height: none; }
+}
+
+@media (max-width: 560px) {
+  .page { padding: 12px 10px 18px; }
+  .topline { align-items: flex-start; }
+  .liveState { max-width: 120px; justify-content: flex-end; text-align: right; font-size: 7px; }
+  .vehicleStage { min-height: 300px; }
+  .vehicleImageWrap { width: 100%; height: min(42vh, 400px); min-height: 250px; }
+  .vehicleImage { padding: 25px 4px; }
+  .arrow { width: 34px; height: 34px; }
+  .arrowLeft { left: 0; }
+  .arrowRight { right: 0; }
+  .perspectiveLabel { bottom: 20px; }
+  .unmappedDefects { top: 6px; left: 3px; max-width: 70%; font-size: 7px; }
+  .interiorImageWrap { min-height: 200px; }
+  .hotspot span, .hotspotActive span { display: none; }
+  .zoneContext { align-items: flex-start; flex-wrap: wrap; }
+  .sectionNav { gap: 0 11px; }
+  .sectionButton, .sectionActive { font-size: 7px; }
+  .metrics { gap: 8px 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vehicleImageWrap { animation: none; }
+  .arrow, .meter i { transition: none; }
+}
