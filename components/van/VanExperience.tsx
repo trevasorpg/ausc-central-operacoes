@@ -1,3 +1,4 @@
+```tsx
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -64,20 +65,30 @@ export function VanExperience() {
 
   const loadData = useCallback(async (background = false) => {
     if (!supabase) {
-      setTableErrors(Object.fromEntries(VAN_TABLES.map(table => [table, "Cliente Supabase indisponível neste ambiente."])) as Partial<Record<VanTableKey, string>>);
+      setTableErrors(
+        Object.fromEntries(
+          VAN_TABLES.map(table => [
+            table,
+            "Cliente Supabase indisponível neste ambiente."
+          ])
+        ) as Partial<Record<VanTableKey, string>>
+      );
       setOperationError("Cliente Supabase indisponível neste ambiente.");
       setLoading(false);
       setRefreshing(false);
       return;
     }
 
+    // Referência local após a verificação de nulidade.
+    const client = supabase;
+
     const requestId = ++requestRef.current;
     if (background) setRefreshing(true);
     else setLoading(true);
 
     const results = await Promise.all([
-      ...VAN_TABLES.map(table => supabase.from(table).select("*")),
-      supabase.from("operation_state").select("*").eq("id", 1).maybeSingle()
+      ...VAN_TABLES.map(table => client.from(table).select("*")),
+      client.from("operation_state").select("*").eq("id", 1).maybeSingle()
     ]);
 
     if (!activeRef.current || requestId !== requestRef.current) return;
@@ -86,7 +97,11 @@ export function VanExperience() {
     const nextErrors: Partial<Record<VanTableKey, string>> = {};
 
     VAN_TABLES.forEach((table, index) => {
-      const result = results[index] as { data: VanRow[] | null; error: { message: string } | null };
+      const result = results[index] as {
+        data: VanRow[] | null;
+        error: { message: string } | null;
+      };
+
       if (result.error) {
         nextErrors[table] = result.error.message;
       } else {
@@ -94,7 +109,11 @@ export function VanExperience() {
       }
     });
 
-    const opResult = results[VAN_TABLES.length] as { data: OperationState | null; error: { message: string } | null };
+    const opResult = results[VAN_TABLES.length] as {
+      data: OperationState | null;
+      error: { message: string } | null;
+    };
+
     setData(current => ({ ...current, ...nextData }));
     setTableErrors(nextErrors);
     setOperation(opResult.data ?? null);
@@ -105,10 +124,14 @@ export function VanExperience() {
 
   useEffect(() => {
     activeRef.current = true;
+
     if (!supabase) {
       setAuthReady(true);
       void loadData();
-      return () => { activeRef.current = false; };
+
+      return () => {
+        activeRef.current = false;
+      };
     }
 
     const client = supabase;
@@ -117,6 +140,7 @@ export function VanExperience() {
 
     const resolveRole = async () => {
       const { data: sessionData } = await client.auth.getSession();
+
       if (!sessionData.session) {
         if (!cancelled) {
           setRole(null);
@@ -127,13 +151,16 @@ export function VanExperience() {
       }
 
       const { data: currentRole, error } = await client.rpc("current_user_role");
+
       if (cancelled) return;
+
       setRole(error ? null : typeof currentRole === "string" ? currentRole : null);
       setAuthReady(true);
       void loadData();
     };
 
     void resolveRole();
+
     const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
       if (!session) {
         setRole(null);
@@ -144,31 +171,66 @@ export function VanExperience() {
     });
 
     channel = client.channel("ausc-van-read-sync");
+
     for (const table of VAN_TABLES) {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {
-        if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
-        refreshTimerRef.current = window.setTimeout(() => void loadData(true), 120);
-      });
+      channel.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table },
+        () => {
+          if (refreshTimerRef.current !== null) {
+            window.clearTimeout(refreshTimerRef.current);
+          }
+
+          refreshTimerRef.current = window.setTimeout(
+            () => void loadData(true),
+            120
+          );
+        }
+      );
     }
-    channel.on("postgres_changes", {
-      event: "UPDATE",
-      schema: "public",
-      table: "operation_state",
-      filter: "id=eq.1"
-    }, () => {
-      if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
-      refreshTimerRef.current = window.setTimeout(() => void loadData(true), 120);
-    }).subscribe(status => {
-      setRealtimeStatus(status === "SUBSCRIBED" ? "REALTIME ATIVO" : `REALTIME: ${status}`);
-      if (status === "SUBSCRIBED") void loadData(true);
+
+    channel.on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "operation_state",
+        filter: "id=eq.1"
+      },
+      () => {
+        if (refreshTimerRef.current !== null) {
+          window.clearTimeout(refreshTimerRef.current);
+        }
+
+        refreshTimerRef.current = window.setTimeout(
+          () => void loadData(true),
+          120
+        );
+      }
+    ).subscribe(status => {
+      setRealtimeStatus(
+        status === "SUBSCRIBED"
+          ? "REALTIME ATIVO"
+          : `REALTIME: ${status}`
+      );
+
+      if (status === "SUBSCRIBED") {
+        void loadData(true);
+      }
     });
 
     return () => {
       cancelled = true;
       activeRef.current = false;
       authListener.subscription.unsubscribe();
-      if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
-      if (channel) void client.removeChannel(channel);
+
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+
+      if (channel) {
+        void client.removeChannel(channel);
+      }
     };
   }, [loadData, router]);
 
@@ -179,7 +241,11 @@ export function VanExperience() {
   const fuelMax = asNumber(state?.fuel_dice_max);
   const defenseBase = asNumber(state?.base_defense);
   const driverAgi = asNumber(state?.driver_agi);
-  const defense = defenseBase !== null && driverAgi !== null ? defenseBase + driverAgi : null;
+  const defense =
+    defenseBase !== null && driverAgi !== null
+      ? defenseBase + driverAgi
+      : null;
+
   const tripActive = operation?.van_trip_active === true;
   const admin = role === "admin";
 
@@ -195,16 +261,27 @@ export function VanExperience() {
           <span className={styles.eyebrow}>AUSC // TRANSPORT UNIT</span>
           <h1>VAN OPERACIONAL</h1>
         </div>
+
         <div className={styles.liveState} aria-live="polite">
-          <span className={realtimeStatus === "REALTIME ATIVO" ? styles.liveDot : styles.offlineDot} />
+          <span
+            className={
+              realtimeStatus === "REALTIME ATIVO"
+                ? styles.liveDot
+                : styles.offlineDot
+            }
+          />
           {realtimeStatus}
-          {refreshing && <span className={styles.refreshing}> · SINCRONIZANDO</span>}
+
+          {refreshing && (
+            <span className={styles.refreshing}> · SINCRONIZANDO</span>
+          )}
         </div>
       </div>
 
       {tripActive && (
         <div className={styles.operationNotice} role="status">
-          <span className={styles.liveDot} /> VAN EM DESLOCAMENTO — posição e viagem são controladas pelo mapa operacional.
+          <span className={styles.liveDot} />
+          VAN EM DESLOCAMENTO — posição e viagem são controladas pelo mapa operacional.
         </div>
       )}
 
@@ -223,6 +300,7 @@ export function VanExperience() {
           setZone={selectZone}
           loading={loading}
         />
+
         <VanControls
           data={data}
           errors={tableErrors}
@@ -231,11 +309,26 @@ export function VanExperience() {
           selectedZone={view === "interior" ? zone : null}
           notice={notice}
           setNotice={setNotice}
-          stateSummary={{ hp, hpMax, fuel, fuelMax, defenseBase, driverAgi, defense, seatsMax: asNumber(state?.seats_max), storageCapacity: asNumber(state?.storage_capacity) }}
+          stateSummary={{
+            hp,
+            hpMax,
+            fuel,
+            fuelMax,
+            defenseBase,
+            driverAgi,
+            defense,
+            seatsMax: asNumber(state?.seats_max),
+            storageCapacity: asNumber(state?.storage_capacity)
+          }}
         />
       </div>
 
-      {!authReady && <div className={styles.authLoading}>VALIDANDO ACESSO SEGURO…</div>}
+      {!authReady && (
+        <div className={styles.authLoading}>
+          VALIDANDO ACESSO SEGURO…
+        </div>
+      )}
     </section>
   );
 }
+```
