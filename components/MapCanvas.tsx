@@ -116,10 +116,13 @@ function getVanTripDuration(origin: [number, number], destination: [number, numb
 function getNarrativeEtaHours(origin: [number, number], destination: [number, number]) {
   // Estimativa narrativa: distância em linha reta / média fictícia de 70 km/h.
   // Não altera nem avança o relógio da campanha.
-  return Math.max(1, getDistanceKm(origin, destination) / 70);
+  return Math.max(1 / 3600, getDistanceKm(origin, destination) / 70);
 }
 
 function formatNarrativeEta(hours: number) {
+  if (hours < 1) {
+    return `aprox. ${Math.max(1, Math.round(hours * 60))} minuto(s)`;
+  }
   if (hours < 24) return `aprox. ${Math.max(1, Math.round(hours))} hora(s)`;
   const days = hours / 24;
   return `aprox. ${days < 2 ? days.toFixed(1).replace('.', ',') : Math.ceil(days)} dia(s)`;
@@ -692,6 +695,7 @@ export function MapCanvas() {
   const [mapRegion, setMapRegion] = useState("usa");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [fuelAccumulatedSeconds, setFuelAccumulatedSeconds] = useState(0);
 
   const positionRef = useRef<[number, number]>(INITIAL_POSITION);
   const tripRef = useRef<Trip | null>(null);
@@ -897,20 +901,62 @@ export function MapCanvas() {
 
   const confirmVanTrip = useCallback(async (preview: RoutePreview) => {
     if (!supabase || !isAdmin || movementStartingRef.current) return;
+
     movementStartingRef.current = true;
     const startedAt = Date.now();
     const durationMs = getVanTripDuration(preview.origin, preview.destination);
-    const { error } = await supabase.from("operation_state").update({
-      van_trip_active: true,
-      van_trip_origin_latitude: preview.origin[1], van_trip_origin_longitude: preview.origin[0],
-      van_trip_destination_latitude: preview.destination[1], van_trip_destination_longitude: preview.destination[0],
-      van_trip_started_at: new Date(startedAt).toISOString(), van_trip_duration_ms: durationMs
-    }).eq("id", 1);
-    movementStartingRef.current = false;
-    if (error) { setMessage(`Erro Supabase: ${error.message}`); return; }
-    const nextTrip: Trip = { origin: preview.origin, destination: preview.destination, startedAt, durationMs, paused: false };
-    finishedTripRef.current = null; tripRef.current = nextTrip; setTrip(nextTrip); setProgress(0);
-    setVanPreview(null); setSelected(false); setSelectedIncidentId(null); setMessage("Van em deslocamento.");
+    // A duração narrativa é calculada pela distância / 70 km/h. A animação
+    // visual de 10–20 segundos não interfere no consumo de combustível.
+    const durationSeconds = Math.max(1, Math.round(preview.etaHours * 3600));
+    const tripId = crypto.randomUUID();
+
+    try {
+      const { data, error } = await supabase.rpc("confirm_van_trip_with_fuel", {
+        p_trip_id: tripId,
+        p_duration_seconds: durationSeconds,
+        p_origin_latitude: preview.origin[1],
+        p_origin_longitude: preview.origin[0],
+        p_destination_latitude: preview.destination[1],
+        p_destination_longitude: preview.destination[0],
+        p_duration_ms: durationMs,
+        p_started_at: new Date(startedAt).toISOString()
+      });
+
+      if (error) {
+        const detail = error.message || "Erro desconhecido.";
+        setMessage(detail.toLowerCase().includes("combustível insuficiente")
+          ? "COMBUSTÍVEL INSUFICIENTE — viagem não autorizada."
+          : `Não foi possível confirmar a viagem: ${detail}`);
+        return;
+      }
+
+      const tracking = Array.isArray(data) ? data[0] : data;
+      if (tracking && Number.isFinite(Number(tracking.accumulated_seconds))) {
+        setFuelAccumulatedSeconds(Number(tracking.accumulated_seconds));
+      }
+
+      const nextTrip: Trip = {
+        origin: preview.origin,
+        destination: preview.destination,
+        startedAt,
+        durationMs,
+        paused: false
+      };
+
+      finishedTripRef.current = null;
+      tripRef.current = nextTrip;
+      setTrip(nextTrip);
+      setProgress(0);
+      setVanPreview(null);
+      setSelected(false);
+      setSelectedIncidentId(null);
+      setMessage("Viagem confirmada. Combustível contabilizado.");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Erro inesperado.";
+      setMessage(`Não foi possível confirmar a viagem: ${detail}`);
+    } finally {
+      movementStartingRef.current = false;
+    }
   }, [isAdmin]);
 
   const confirmIncidentTrip = useCallback(async (preview: RoutePreview) => {
@@ -1203,6 +1249,14 @@ export function MapCanvas() {
       setLoading(false);
 
       if (admin) {
+        const { data: fuelTracking, error: fuelTrackingError } = await client.rpc("get_van_fuel_tracking");
+        if (!fuelTrackingError && active) {
+          const tracking = Array.isArray(fuelTracking) ? fuelTracking[0] : fuelTracking;
+          setFuelAccumulatedSeconds(Math.max(0, Number(tracking?.accumulated_seconds) || 0));
+        } else if (fuelTrackingError) {
+          console.error("Não foi possível carregar o acumulador de combustível:", fuelTrackingError);
+        }
+
         const unpositioned = rows.filter(item =>
           item.code !== "INC-997" &&
           item.on_us_map &&
@@ -1409,8 +1463,21 @@ export function MapCanvas() {
           </strong>
         </div>
 
+        {isAdmin && mapRegion === "usa" && (
+          <button
+            type="button"
+            className="map-mobile-van-action"
+            onClick={selectVan}
+            disabled={anyMovement}
+            aria-pressed={selected}
+            style={toolbarButton(selected)}
+          >
+            {selected ? "VAN SELECIONADA" : "SELECIONAR VAN"}
+          </button>
+        )}
+
         {isAdmin && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <div className="map-region-actions" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <button
               type="button"
               onClick={() => void changeRegion("prague")}
@@ -1431,6 +1498,14 @@ export function MapCanvas() {
           </div>
         )}
       </div>
+
+      {isAdmin && mapRegion === "usa" && (
+        <div className="map-fuel-admin-panel" role="status" aria-label="Acumulador de combustível, administração">
+          <span>ACÚMULO DE COMBUSTÍVEL</span>
+          <strong>{Math.floor(fuelAccumulatedSeconds / 60)} min {fuelAccumulatedSeconds % 60} s</strong>
+          <small>Tempo restante até o próximo consumo de 1d6</small>
+        </div>
+      )}
 
       {/* CONTADOR GLOBAL DE VÍTIMAS — SOMA DE TODOS OS INCIDENTES */}
       <div
