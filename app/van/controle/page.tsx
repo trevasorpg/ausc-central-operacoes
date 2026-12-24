@@ -354,6 +354,7 @@ export default function VanAdminPage() {
     }
   }
 
+  // DANO RECEBIDO - RD = DANO EFETIVO
   async function applyDamage() {
     const damage = Math.floor(numberValue(damageAmount));
 
@@ -363,11 +364,14 @@ export default function VanAdminPage() {
     }
 
     const currentHp = numberValue(form.hp_current);
-    const newHp = Math.max(0, currentHp - damage);
+    const rd = Math.max(0, numberValue(form.rd));
+
+    const effectiveDamage = Math.max(0, damage - rd);
+    const newHp = Math.max(0, currentHp - effectiveDamage);
 
     await persistCondition(
       { hp_current: String(newHp) },
-      `DANO APLICADO: ${damage} PV. VIDA RESTANTE: ${newHp} PV.`
+      `DANO RECEBIDO: ${damage} | RD: ${rd} | DANO EFETIVO: ${effectiveDamage} | VIDA RESTANTE: ${newHp} PV.`
     );
 
     setDamageAmount("0");
@@ -576,8 +580,8 @@ export default function VanAdminPage() {
                 <h2>APLICAR DANO</h2>
 
                 <p>
-                  Informe quanto dano a Van recebeu. O sistema
-                  descontará automaticamente esse valor da vida atual.
+                  Informe quanto dano a Van recebeu. A RD será
+                  descontada automaticamente antes de reduzir a vida.
                 </p>
 
                 <label>QUANTIDADE DE DANO</label>
