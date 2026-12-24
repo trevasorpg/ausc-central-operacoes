@@ -19,6 +19,7 @@ const TABLES = [
 
 type TableId = (typeof TABLES)[number]["id"];
 type Row = Record<string, unknown>;
+type SupabaseClient = NonNullable<typeof supabase>;
 
 const EMPTY_RECORDS: Record<TableId, Row[]> = {
   van_state: [],
@@ -38,22 +39,27 @@ export default function VanAdminPage() {
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<TableId>("van_state");
+
   const [records, setRecords] = useState<Record<TableId, Row[]>>(
     EMPTY_RECORDS
   );
+
   const [errors, setErrors] = useState<
     Partial<Record<TableId, string>>
   >({});
+
   const [notice, setNotice] = useState("");
 
   const loadData = useCallback(async () => {
-    const db = supabase;
+    const client = supabase;
 
-    if (!db) {
+    if (!client) {
       setNotice("CLIENTE SUPABASE INDISPONÍVEL.");
       setLoading(false);
       return;
     }
+
+    const db: SupabaseClient = client;
 
     setLoading(true);
     setNotice("");
@@ -64,26 +70,23 @@ export default function VanAdminPage() {
       );
 
       const nextErrors: Partial<Record<TableId, string>> = {};
+      const nextRecords = { ...EMPTY_RECORDS };
 
-      setRecords((previousRecords) => {
-        const nextRecords = { ...previousRecords };
+      TABLES.forEach(({ id }, index) => {
+        const result = results[index];
 
-        TABLES.forEach(({ id }, index) => {
-          const result = results[index];
-
-          if (result.error) {
-            nextErrors[id] = result.error.message;
-          } else {
-            nextRecords[id] = (result.data ?? []) as Row[];
-          }
-        });
-
-        return nextRecords;
+        if (result.error) {
+          nextErrors[id] = result.error.message;
+        } else {
+          nextRecords[id] = (result.data ?? []) as Row[];
+        }
       });
 
+      setRecords(nextRecords);
       setErrors(nextErrors);
     } catch (error) {
       console.error("Erro ao consultar dados da Van:", error);
+
       setNotice(
         error instanceof Error
           ? error.message
@@ -95,14 +98,16 @@ export default function VanAdminPage() {
   }, []);
 
   useEffect(() => {
-    const db = supabase;
-    let cancelled = false;
+    const client = supabase;
 
-    if (!db) {
+    if (!client) {
       setNotice("CLIENTE SUPABASE INDISPONÍVEL.");
       setLoading(false);
       return;
     }
+
+    const db: SupabaseClient = client;
+    let cancelled = false;
 
     async function initialize() {
       try {
@@ -127,6 +132,7 @@ export default function VanAdminPage() {
         }
 
         setReady(true);
+
         await loadData();
       } catch (error) {
         if (cancelled) return;
