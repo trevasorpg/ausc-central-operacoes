@@ -33,6 +33,13 @@ type ConditionForm = {
   scrap_capacity: string;
 };
 
+type DefectDefinition = {
+  code: string;
+  name: string;
+  max: number;
+  description: string;
+};
+
 const EMPTY_FORM: ConditionForm = {
   hp_current: "",
   hp_max: "",
@@ -57,6 +64,71 @@ const EMPTY_RECORDS: Record<TableId, Row[]> = {
   van_events: []
 };
 
+const PERMANENT_UPGRADES = [
+  "computer",
+  "minibar",
+  "reclining_seats"
+];
+
+const DEFECTS: DefectDefinition[] = [
+  {
+    code: "perda_total",
+    name: "Perda Total",
+    max: 1,
+    description:
+      "A Van fica completamente inoperante. Não pode realizar viagens. Exige um interlúdio longo para reparo especial, com custo-base de 15 sucatas. Na oficina da AUSC, o custo em sucatas é dispensado, mas o interlúdio continua obrigatório. Não existe teste para religar a Van."
+  },
+  {
+    code: "freio_defeituoso",
+    name: "Freio Defeituoso",
+    max: 1,
+    description:
+      "Ao frear, o mestre pode exigir Pilotagem DT 20. Em caso de falha, o veículo percorre metade do deslocamento adicional antes de parar. Efeito informativo: o aplicativo não aplica penalidades automaticamente."
+  },
+  {
+    code: "pneu_furado",
+    name: "Pneu Furado",
+    max: 4,
+    description:
+      "Cada pneu furado representa -1d20 em Pilotagem e -3m de deslocamento. Limite físico: quatro pneus. Efeito informativo: o aplicativo não altera testes ou deslocamento automaticamente."
+  },
+  {
+    code: "suspensao_danificada",
+    name: "Suspensão Danificada",
+    max: 1,
+    description:
+      "Ao atravessar terreno difícil, o mestre pode aplicar 2d6 de dano por rodada. O mestre realiza a rolagem manualmente. O aplicativo não rola esse dano."
+  },
+  {
+    code: "motor_superaquecido",
+    name: "Motor Superaquecido",
+    max: 1,
+    description:
+      "Quando percorrer pelo menos metade do deslocamento na rodada, o mestre deve rolar 1d6. Se o resultado for ímpar, o defeito deve ser substituído por Perda Total. O aplicativo não realiza essa rolagem."
+  },
+  {
+    code: "tanque_furado",
+    name: "Tanque Furado",
+    max: 3,
+    description:
+      "Cada ocorrência faz um dado de combustível ser considerado resultado 1 automático em cada rolagem de consumo. Limite: três ocorrências. A quarta ocorrência provoca a explosão completa da Van. O mestre realiza manualmente todas as rolagens de dano da explosão."
+  },
+  {
+    code: "portas_danificadas",
+    name: "Portas Danificadas",
+    max: 3,
+    description:
+      "Em manobras evasivas, o mestre pode exigir Reflexos DT 20. Em caso de falha, o personagem cai para fora, sofre 2d6 de dano e fica caído. Limite físico: três portas. Efeito informativo."
+  },
+  {
+    code: "farois_quebrados",
+    name: "Faróis Quebrados",
+    max: 1,
+    description:
+      "Dirigir no escuro equivale a dirigir cego. Efeito informativo: o aplicativo não aplica penalidades automaticamente."
+  }
+];
+
 function numberValue(value: unknown, fallback = 0): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -68,6 +140,7 @@ export default function VanAdminPage() {
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [active, setActive] = useState<TableId>("van_state");
 
   const [records, setRecords] = useState<Record<TableId, Row[]>>(
@@ -83,6 +156,7 @@ export default function VanAdminPage() {
   const [form, setForm] = useState<ConditionForm>(EMPTY_FORM);
 
   const stateRecord = records.van_state[0];
+  const isDestroyed = stateRecord?.destroyed === true;
 
   const loadData = useCallback(async () => {
     const client = supabase;
@@ -260,8 +334,14 @@ export default function VanAdminPage() {
       return;
     }
 
-    const db: SupabaseClient = client;
+    if (isDestroyed) {
+      setNotice(
+        "A VAN ESTÁ DESTRUÍDA. INTRODUZA UMA NOVA VAN ANTES DE ALTERAR SUA CONDIÇÃO."
+      );
+      return;
+    }
 
+    const db: SupabaseClient = client;
     const values = { ...form, ...overrides };
 
     const hpMax = Math.max(0, numberValue(values.hp_max));
@@ -307,9 +387,7 @@ export default function VanAdminPage() {
         })
         .eq("id", stateRecord.id);
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       const { data: userData } = await db.auth.getUser();
 
@@ -354,8 +432,20 @@ export default function VanAdminPage() {
     }
   }
 
-  // DANO RECEBIDO - RD = DANO EFETIVO
+  // PROCESSAMENTO DO DANO E DA ROLAGEM DE DANO MASSIVO.
   async function applyDamage() {
+    const client = supabase;
+
+    if (!client || !stateRecord) {
+      setNotice("NÃO FOI POSSÍVEL ACESSAR A VAN.");
+      return;
+    }
+
+    if (isDestroyed) {
+      setNotice("A VAN JÁ FOI DESTRUÍDA.");
+      return;
+    }
+
     const damage = Math.floor(numberValue(damageAmount));
 
     if (damage <= 0) {
@@ -363,18 +453,276 @@ export default function VanAdminPage() {
       return;
     }
 
+    const db: SupabaseClient = client;
+
     const currentHp = numberValue(form.hp_current);
+    const hpMax = Math.max(0, numberValue(form.hp_max));
     const rd = Math.max(0, numberValue(form.rd));
 
     const effectiveDamage = Math.max(0, damage - rd);
     const newHp = Math.max(0, currentHp - effectiveDamage);
 
-    await persistCondition(
-      { hp_current: String(newHp) },
-      `DANO RECEBIDO: ${damage} | RD: ${rd} | DANO EFETIVO: ${effectiveDamage} | VIDA RESTANTE: ${newHp} PV.`
+    const massiveDamage =
+      hpMax > 0 && effectiveDamage >= hpMax / 2;
+
+    const roll = massiveDamage
+      ? Math.floor(Math.random() * 8) + 1
+      : null;
+
+    const selectedDefect =
+      roll !== null ? DEFECTS[roll - 1] : null;
+
+    setSaving(true);
+    setNotice("");
+
+    try {
+      const { data: userData } = await db.auth.getUser();
+      const actorId = userData.user?.id ?? null;
+
+      let explosion = false;
+      let defectMessage = "";
+
+      if (selectedDefect) {
+        const { data: existing, error: selectError } = await db
+          .from("van_defects")
+          .select("*")
+          .eq("defect_code", selectedDefect.code)
+          .maybeSingle();
+
+        if (selectError) throw selectError;
+
+        const currentQuantity = existing
+          ? numberValue(existing.quantity, 0)
+          : 0;
+
+        // O quarto tanque furado provoca a explosão.
+        if (
+          selectedDefect.code === "tanque_furado" &&
+          currentQuantity >= 3
+        ) {
+          explosion = true;
+          defectMessage =
+            "QUARTA OCORRÊNCIA DE TANQUE FURADO: EXPLOSÃO COMPLETA DA VAN.";
+        } else if (!existing) {
+          const { error: insertError } = await db
+            .from("van_defects")
+            .insert({
+              defect_code: selectedDefect.code,
+              defect_name: selectedDefect.name,
+              quantity: 1,
+              max_quantity: selectedDefect.max,
+              description: selectedDefect.description,
+              updated_by: actorId
+            });
+
+          if (insertError) throw insertError;
+
+          defectMessage = `DEFEITO APLICADO: ${selectedDefect.name}.`;
+        } else if (selectedDefect.code === "tanque_furado") {
+          const newQuantity = Math.min(
+            selectedDefect.max,
+            currentQuantity + 1
+          );
+
+          const { error: updateError } = await db
+            .from("van_defects")
+            .update({
+              quantity: newQuantity,
+              updated_at: new Date().toISOString(),
+              updated_by: actorId
+            })
+            .eq("id", existing.id);
+
+          if (updateError) throw updateError;
+
+          defectMessage =
+            `TANQUE FURADO: ${newQuantity}/3 OCORRÊNCIAS.`;
+        } else if (
+          currentQuantity < selectedDefect.max &&
+          selectedDefect.max > 1
+        ) {
+          const newQuantity = currentQuantity + 1;
+
+          const { error: updateError } = await db
+            .from("van_defects")
+            .update({
+              quantity: newQuantity,
+              updated_at: new Date().toISOString(),
+              updated_by: actorId
+            })
+            .eq("id", existing.id);
+
+          if (updateError) throw updateError;
+
+          defectMessage =
+            `${selectedDefect.name}: ${newQuantity}/${selectedDefect.max}.`;
+        } else {
+          defectMessage =
+            `${selectedDefect.name}: O DEFEITO JÁ EXISTE OU ATINGIU SEU LIMITE. NENHUM NOVO REGISTRO FOI CRIADO.`;
+        }
+      }
+
+      // A explosão destrói a Van e limpa os bens transportados.
+      if (explosion) {
+        const { error: inventoryError } = await db
+          .from("van_inventory")
+          .delete()
+          .gte("spaces", 0);
+
+        if (inventoryError) throw inventoryError;
+
+        const { error: foodError } = await db
+          .from("van_food")
+          .update({
+            nutritive: 0,
+            energetic: 0,
+            quick_meal: 0,
+            water: 0,
+            updated_at: new Date().toISOString(),
+            updated_by: actorId
+          })
+          .gte("id", 0);
+
+        if (foodError) throw foodError;
+
+        const { error: upgradesError } = await db
+          .from("van_upgrades")
+          .delete()
+          .not(
+            "upgrade_code",
+            "in",
+            `(${PERMANENT_UPGRADES.join(",")})`
+          );
+
+        if (upgradesError) throw upgradesError;
+      }
+
+      // Atualiza os PV e o estado de destruição.
+      const { error: stateError } = await db
+        .from("van_state")
+        .update({
+          hp_current: explosion ? 0 : newHp,
+          destroyed: explosion,
+          updated_at: new Date().toISOString(),
+          updated_by: actorId
+        })
+        .eq("id", stateRecord.id);
+
+      if (stateError) throw stateError;
+
+      const eventDescription = [
+        `DANO RECEBIDO: ${damage}`,
+        `RD: ${rd}`,
+        `DANO EFETIVO: ${effectiveDamage}`,
+        `PV ANTERIORES: ${currentHp}`,
+        `PV RESTANTES: ${explosion ? 0 : newHp}`,
+        massiveDamage
+          ? `DANO MASSIVO: SIM | ROLAGEM 1d8: ${roll} | ${selectedDefect?.name}`
+          : "DANO MASSIVO: NÃO",
+        defectMessage,
+        explosion
+          ? "A VAN FOI DESTRUÍDA. ITENS, ESTOQUE DO FRIGOBAR E MELHORIAS NÃO PERMANENTES FORAM PERDIDOS. AS TRÊS MELHORIAS FIXAS FORAM PRESERVADAS."
+          : ""
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      const { error: historyError } = await db
+        .from("van_events")
+        .insert({
+          event_type: explosion
+            ? "van_destroyed"
+            : massiveDamage
+              ? "massive_damage"
+              : "van_damage",
+          description: eventDescription,
+          event_data: {
+            damage,
+            rd,
+            effective_damage: effectiveDamage,
+            hp_before: currentHp,
+            hp_after: explosion ? 0 : newHp,
+            massive_damage: massiveDamage,
+            d8_roll: roll,
+            defect_code: selectedDefect?.code ?? null,
+            defect_name: selectedDefect?.name ?? null,
+            explosion,
+            destroyed: explosion
+          },
+          actor_id: actorId
+        });
+
+      await loadData();
+
+      if (explosion) {
+        setNotice(
+          "A VAN EXPLODIU COMPLETAMENTE. TODOS OS ITENS E ESTOQUES FORAM PERDIDOS. AS MELHORIAS FIXAS FORAM PRESERVADAS. O MESTRE DEVE REALIZAR MANUALMENTE AS ROLAGENS DE DANO DA EXPLOSÃO: 20d6 PARA OCUPANTES E 6d6 PARA ALVOS A ALCANCE CURTO, COM REFLEXOS DT 20 PARA METADE."
+        );
+      } else {
+        setNotice(
+          `${eventDescription}${
+            historyError
+              ? " | AVISO: NÃO FOI POSSÍVEL REGISTRAR NO HISTÓRICO."
+              : ""
+          }`
+        );
+      }
+
+      setDamageAmount("0");
+    } catch (error) {
+      console.error("Erro ao aplicar dano à Van:", error);
+
+      setNotice(
+        error instanceof Error
+          ? `FALHA AO APLICAR DANO: ${error.message}`
+          : "FALHA AO PROCESSAR O DANO."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // INTRODUZ UMA NOVA VAN APÓS A DESTRUIÇÃO.
+  async function replaceDestroyedVan() {
+    const client = supabase;
+
+    if (!client || !isDestroyed) {
+      setNotice("NÃO EXISTE UMA VAN DESTRUÍDA PARA SUBSTITUIR.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "INTRODUZIR UMA NOVA VAN? OS DADOS DA VAN DESTRUÍDA NÃO SERÃO RECUPERADOS. SOMENTE COMPUTADOR, FRIGOBAR E BANCOS RECLINÁVEIS SERÃO PRESERVADOS."
     );
 
-    setDamageAmount("0");
+    if (!confirmed) return;
+
+    setReplacing(true);
+    setNotice("");
+
+    try {
+      const { data, error } = await client.rpc(
+        "admin_replace_destroyed_van"
+      );
+
+      if (error) throw error;
+
+      await loadData();
+
+      setNotice(
+        data?.message ?? "NOVA VAN INTRODUZIDA COM SUCESSO."
+      );
+    } catch (error) {
+      console.error("Erro ao substituir Van:", error);
+
+      setNotice(
+        error instanceof Error
+          ? `FALHA AO INTRODUZIR NOVA VAN: ${error.message}`
+          : "NÃO FOI POSSÍVEL INTRODUZIR A NOVA VAN."
+      );
+    } finally {
+      setReplacing(false);
+    }
   }
 
   const selectedTable = TABLES.find(
@@ -475,6 +823,44 @@ export default function VanAdminPage() {
             </div>
           ) : (
             <>
+              {isDestroyed && (
+                <div
+                  className="admin-notice"
+                  style={{
+                    border: "1px solid #b02c2c",
+                    marginBottom: 24
+                  }}
+                >
+                  <h2>VAN DESTRUÍDA</h2>
+
+                  <p>
+                    ESTA UNIDADE FOI COMPLETAMENTE DESTRUÍDA.
+                    NÃO PODE REALIZAR VIAGENS NEM SER REPARADA.
+                  </p>
+
+                  <p>
+                    INVENTÁRIO, ESTOQUE DO FRIGOBAR E MELHORIAS
+                    NÃO PERMANENTES FORAM PERDIDOS.
+                  </p>
+
+                  <p>
+                    COMPUTADOR, FRIGOBAR E BANCOS RECLINÁVEIS
+                    FORAM PRESERVADOS.
+                  </p>
+
+                  <button
+                    className="primary-action"
+                    disabled={replacing}
+                    onClick={() => void replaceDestroyedVan()}
+                    style={{ marginTop: 15 }}
+                  >
+                    {replacing
+                      ? "INTRODUZINDO NOVA VAN..."
+                      : "INTRODUZIR NOVA VAN"}
+                  </button>
+                </div>
+              )}
+
               <div className="admin-grid">
                 <article className="admin-card">
                   <div className="eyebrow">INTEGRIDADE ATUAL</div>
@@ -512,204 +898,210 @@ export default function VanAdminPage() {
                 </article>
               </div>
 
-              <div className="admin-card" style={{ marginTop: 24 }}>
-                <h2>VIDA E INTEGRIDADE</h2>
+              {!isDestroyed && (
+                <>
+                  <div className="admin-card" style={{ marginTop: 24 }}>
+                    <h2>VIDA E INTEGRIDADE</h2>
 
-                <div style={{ margin: "18px 0" }}>
-                  <label>VIDA ATUAL</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max={form.hp_max}
-                    value={form.hp_current}
-                    onChange={(event) =>
-                      updateField("hp_current", event.target.value)
-                    }
-                  />
-                </div>
+                    <div style={{ margin: "18px 0" }}>
+                      <label>VIDA ATUAL</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max={form.hp_max}
+                        value={form.hp_current}
+                        onChange={(event) =>
+                          updateField("hp_current", event.target.value)
+                        }
+                      />
+                    </div>
 
-                <div style={{ margin: "18px 0" }}>
-                  <label>VIDA MÁXIMA</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={form.hp_max}
-                    onChange={(event) =>
-                      updateField("hp_max", event.target.value)
-                    }
-                  />
-                </div>
+                    <div style={{ margin: "18px 0" }}>
+                      <label>VIDA MÁXIMA</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={form.hp_max}
+                        onChange={(event) =>
+                          updateField("hp_max", event.target.value)
+                        }
+                      />
+                    </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 10,
-                    flexWrap: "wrap",
-                    marginTop: 18
-                  }}
-                >
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        marginTop: 18
+                      }}
+                    >
+                      <button
+                        className="primary-action"
+                        disabled={saving}
+                        onClick={() =>
+                          void persistCondition(
+                            { hp_current: form.hp_max },
+                            "VIDA DA VAN RESTAURADA AO MÁXIMO."
+                          )
+                        }
+                      >
+                        RESTAURAR VIDA AO MÁXIMO
+                      </button>
+
+                      <button
+                        className="primary-action"
+                        disabled={saving}
+                        onClick={() =>
+                          void persistCondition(
+                            { hp_current: "0" },
+                            "VIDA DA VAN ZERADA."
+                          )
+                        }
+                      >
+                        ZERAR VIDA DA VAN
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="admin-card" style={{ marginTop: 20 }}>
+                    <h2>APLICAR DANO</h2>
+
+                    <p>
+                      A RD será descontada automaticamente antes de
+                      reduzir a vida. Se o dano efetivo atingir pelo
+                      menos metade dos PV máximos atuais, o sistema
+                      identificará dano massivo e rolará 1d8.
+                    </p>
+
+                    <label>QUANTIDADE DE DANO</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={damageAmount}
+                      onChange={(event) =>
+                        setDamageAmount(event.target.value)
+                      }
+                    />
+
+                    <button
+                      className="primary-action"
+                      disabled={saving}
+                      onClick={() => void applyDamage()}
+                      style={{ marginTop: 15 }}
+                    >
+                      {saving ? "APLICANDO..." : "APLICAR DANO"}
+                    </button>
+                  </div>
+
+                  <div className="admin-card" style={{ marginTop: 20 }}>
+                    <h2>ATRIBUTOS DO VEÍCULO</h2>
+
+                    <div className="admin-grid">
+                      <div>
+                        <label>REDUÇÃO DE DANO</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={form.rd}
+                          onChange={(event) =>
+                            updateField("rd", event.target.value)
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <label>DEFESA-BASE</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={form.base_defense}
+                          onChange={(event) =>
+                            updateField("base_defense", event.target.value)
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <label>AGILIDADE DO MOTORISTA</label>
+                        <input
+                          type="number"
+                          value={form.driver_agi}
+                          onChange={(event) =>
+                            updateField("driver_agi", event.target.value)
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <label>DEFESA TOTAL CALCULADA</label>
+                        <input
+                          type="number"
+                          value={totalDefense}
+                          readOnly
+                        />
+                      </div>
+
+                      <div>
+                        <label>CAPACIDADE DE OCUPAÇÃO</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={form.seats_max}
+                          onChange={(event) =>
+                            updateField("seats_max", event.target.value)
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <label>ESPAÇOS DO ARMAZÉM PRINCIPAL</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={form.storage_capacity}
+                          onChange={(event) =>
+                            updateField("storage_capacity", event.target.value)
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <label>SUCATAS DISPONÍVEIS</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={form.scrap_count}
+                          onChange={(event) =>
+                            updateField("scrap_count", event.target.value)
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <label>CAPACIDADE MÁXIMA DE SUCATAS</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={form.scrap_capacity}
+                          onChange={(event) =>
+                            updateField("scrap_capacity", event.target.value)
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     className="primary-action"
                     disabled={saving}
-                    onClick={() =>
-                      void persistCondition(
-                        { hp_current: form.hp_max },
-                        "VIDA DA VAN RESTAURADA AO MÁXIMO."
-                      )
-                    }
+                    onClick={() => void persistCondition()}
+                    style={{ marginTop: 24 }}
                   >
-                    RESTAURAR VIDA AO MÁXIMO
+                    {saving ? "SALVANDO..." : "SALVAR TODAS AS ALTERAÇÕES"}
                   </button>
-
-                  <button
-                    className="primary-action"
-                    disabled={saving}
-                    onClick={() =>
-                      void persistCondition(
-                        { hp_current: "0" },
-                        "VIDA DA VAN ZERADA."
-                      )
-                    }
-                  >
-                    ZERAR VIDA DA VAN
-                  </button>
-                </div>
-              </div>
-
-              <div className="admin-card" style={{ marginTop: 20 }}>
-                <h2>APLICAR DANO</h2>
-
-                <p>
-                  Informe quanto dano a Van recebeu. A RD será
-                  descontada automaticamente antes de reduzir a vida.
-                </p>
-
-                <label>QUANTIDADE DE DANO</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={damageAmount}
-                  onChange={(event) =>
-                    setDamageAmount(event.target.value)
-                  }
-                />
-
-                <button
-                  className="primary-action"
-                  disabled={saving}
-                  onClick={() => void applyDamage()}
-                  style={{ marginTop: 15 }}
-                >
-                  {saving ? "APLICANDO..." : "APLICAR DANO"}
-                </button>
-              </div>
-
-              <div className="admin-card" style={{ marginTop: 20 }}>
-                <h2>ATRIBUTOS DO VEÍCULO</h2>
-
-                <div className="admin-grid">
-                  <div>
-                    <label>REDUÇÃO DE DANO</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.rd}
-                      onChange={(event) =>
-                        updateField("rd", event.target.value)
-                      }
-                    />
-                  </div>
-
-                  <div>
-                    <label>DEFESA-BASE</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.base_defense}
-                      onChange={(event) =>
-                        updateField("base_defense", event.target.value)
-                      }
-                    />
-                  </div>
-
-                  <div>
-                    <label>AGILIDADE DO MOTORISTA</label>
-                    <input
-                      type="number"
-                      value={form.driver_agi}
-                      onChange={(event) =>
-                        updateField("driver_agi", event.target.value)
-                      }
-                    />
-                  </div>
-
-                  <div>
-                    <label>DEFESA TOTAL CALCULADA</label>
-                    <input
-                      type="number"
-                      value={totalDefense}
-                      readOnly
-                    />
-                  </div>
-
-                  <div>
-                    <label>CAPACIDADE DE OCUPAÇÃO</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.seats_max}
-                      onChange={(event) =>
-                        updateField("seats_max", event.target.value)
-                      }
-                    />
-                  </div>
-
-                  <div>
-                    <label>ESPAÇOS DO ARMAZÉM PRINCIPAL</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.storage_capacity}
-                      onChange={(event) =>
-                        updateField("storage_capacity", event.target.value)
-                      }
-                    />
-                  </div>
-
-                  <div>
-                    <label>SUCATAS DISPONÍVEIS</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.scrap_count}
-                      onChange={(event) =>
-                        updateField("scrap_count", event.target.value)
-                      }
-                    />
-                  </div>
-
-                  <div>
-                    <label>CAPACIDADE MÁXIMA DE SUCATAS</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.scrap_capacity}
-                      onChange={(event) =>
-                        updateField("scrap_capacity", event.target.value)
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <button
-                className="primary-action"
-                disabled={saving}
-                onClick={() => void persistCondition()}
-                style={{ marginTop: 24 }}
-              >
-                {saving ? "SALVANDO..." : "SALVAR TODAS AS ALTERAÇÕES"}
-              </button>
+                </>
+              )}
             </>
           )}
         </div>
