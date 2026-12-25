@@ -10,7 +10,10 @@ import {
   Gauge,
   Package,
   Radio,
-  UserRound
+  UserRound,
+  Dices,
+  Shield,
+  Heart
 } from "lucide-react";
 
 import type { VanRow } from "@/components/van/VanExperience";
@@ -32,6 +35,16 @@ export type VanZone =
   | "operations"
   | "storage"
   | "equipment";
+
+export type SuspensionRollResult = {
+  rolls: number[];
+  raw_damage: number;
+  rd: number;
+  effective_damage: number;
+  hp_before: number;
+  hp_lost: number;
+  hp_after: number;
+};
 
 const perspectives: {
   id: ExteriorPerspective;
@@ -186,7 +199,8 @@ function getDrivingInstruction(row: VanRow) {
     return {
       title: "SUSPENSÃO DANIFICADA",
       description:
-        "Ao atravessar terreno difícil, o mestre deve rolar manualmente 2d6 de dano por rodada."
+        "Ao atravessar terreno difícil, o mestre deve rolar 2d6 de dano por rodada.",
+      action: "suspension" as const
     };
   }
 
@@ -198,7 +212,8 @@ function getDrivingInstruction(row: VanRow) {
     return {
       title: "MOTOR SUPERAQUECIDO",
       description:
-        "Quando a Van percorrer pelo menos metade do deslocamento na rodada, o mestre deve rolar manualmente 1d6. Resultado ímpar causa Perda Total."
+        "Quando a Van percorrer pelo menos metade do deslocamento na rodada, o mestre deve rolar manualmente 1d6. Resultado ímpar causa Perda Total.",
+      action: "manual" as const
     };
   }
 
@@ -211,7 +226,11 @@ export function VanStage({
   defects,
   zone,
   setZone,
-  loading
+  loading,
+  canRollSuspension,
+  suspensionRolling,
+  suspensionResult,
+  onSuspensionRoll
 }: {
   view: VanView;
   setView: (view: VanView) => void;
@@ -219,6 +238,10 @@ export function VanStage({
   zone: VanZone | null;
   setZone: (zone: VanZone | null) => void;
   loading: boolean;
+  canRollSuspension: boolean;
+  suspensionRolling: boolean;
+  suspensionResult: SuspensionRollResult | null;
+  onSuspensionRoll: () => Promise<void>;
 }) {
   const [perspectiveIndex, setPerspectiveIndex] = useState(0);
 
@@ -239,6 +262,7 @@ export function VanStage({
       ): item is {
         title: string;
         description: string;
+        action: "suspension" | "manual";
         key: string;
       } => Boolean(item.title && item.description)
     );
@@ -473,16 +497,233 @@ export function VanStage({
                 {item.description}
               </p>
 
-              <span
-                style={{
-                  display: "block",
-                  marginTop: "8px",
-                  fontSize: "11px",
-                  color: "#c49b64"
-                }}
-              >
-                ROLAGEM MANUAL DO MESTRE — NÃO AUTOMATIZADA
-              </span>
+              {item.action === "suspension" && (
+                <div
+                  style={{
+                    display: "grid",
+                    gap: "10px",
+                    marginTop: "12px"
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={onSuspensionRoll}
+                    disabled={
+                      suspensionRolling ||
+                      loading ||
+                      !canRollSuspension
+                    }
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      width: "100%",
+                      padding: "12px",
+                      border: "1px solid rgba(231, 182, 108, 0.65)",
+                      borderRadius: "5px",
+                      background:
+                        suspensionRolling || !canRollSuspension
+                          ? "rgba(100, 100, 100, 0.15)"
+                          : "rgba(160, 100, 30, 0.25)",
+                      color: "#f0c987",
+                      fontWeight: 800,
+                      letterSpacing: "1px",
+                      cursor:
+                        suspensionRolling || loading || !canRollSuspension
+                          ? "not-allowed"
+                          : "pointer",
+                      opacity:
+                        suspensionRolling || loading || !canRollSuspension
+                          ? 0.6
+                          : 1
+                    }}
+                  >
+                    <Dices size={17} />
+
+                    {suspensionRolling
+                      ? "ROLANDO 2d6..."
+                      : !canRollSuspension
+                        ? "ROLAGEM RESTRITA AO MESTRE"
+                        : "ROLAR 2d6"}
+                  </button>
+
+                  {suspensionResult && (
+                    <div
+                      aria-live="polite"
+                      style={{
+                        display: "grid",
+                        gap: "10px",
+                        padding: "13px",
+                        border: "1px solid rgba(220, 160, 70, 0.3)",
+                        borderRadius: "5px",
+                        background: "rgba(0, 0, 0, 0.3)"
+                      }}
+                    >
+                      <strong
+                        style={{
+                          color: "#e7b66c",
+                          letterSpacing: "1px"
+                        }}
+                      >
+                        RESULTADO DA ROLAGEM
+                      </strong>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "center",
+                          gap: "12px"
+                        }}
+                      >
+                        {suspensionResult.rolls.map((roll, index) => (
+                          <div
+                            key={index}
+                            style={{
+                              display: "grid",
+                              placeItems: "center",
+                              width: "52px",
+                              height: "52px",
+                              border: "1px solid rgba(231, 182, 108, 0.55)",
+                              borderRadius: "7px",
+                              background: "rgba(160, 100, 30, 0.2)"
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                color: "#c49b64"
+                              }}
+                            >
+                              DADO {index + 1}
+                            </span>
+
+                            <strong style={{ fontSize: "23px" }}>
+                              {roll}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          gap: "8px"
+                        }}
+                      >
+                        <div>
+                          <span style={{ fontSize: "11px", color: "#aaa" }}>
+                            DANO BRUTO
+                          </span>
+                          <strong style={{ display: "block", fontSize: "19px" }}>
+                            {suspensionResult.raw_damage}
+                          </strong>
+                        </div>
+
+                        <div>
+                          <span style={{ fontSize: "11px", color: "#aaa" }}>
+                            RD APLICADA
+                          </span>
+                          <strong style={{ display: "block", fontSize: "19px" }}>
+                            {suspensionResult.rd}
+                          </strong>
+                        </div>
+
+                        <div>
+                          <span style={{ fontSize: "11px", color: "#aaa" }}>
+                            DANO EFETIVO
+                          </span>
+                          <strong style={{ display: "block", fontSize: "19px" }}>
+                            {suspensionResult.effective_damage}
+                          </strong>
+                        </div>
+
+                        <div>
+                          <span style={{ fontSize: "11px", color: "#aaa" }}>
+                            PV PERDIDOS
+                          </span>
+                          <strong
+                            style={{
+                              display: "block",
+                              fontSize: "19px",
+                              color:
+                                suspensionResult.hp_lost > 0
+                                  ? "#e58b75"
+                                  : "#9fc89f"
+                            }}
+                          >
+                            {suspensionResult.hp_lost}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          paddingTop: "9px",
+                          borderTop: "1px solid rgba(255,255,255,0.1)"
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            fontSize: "12px",
+                            color: "#aaa"
+                          }}
+                        >
+                          <Heart size={14} />
+                          INTEGRIDADE DA VAN
+                        </span>
+
+                        <strong>
+                          {suspensionResult.hp_before}
+                          {" → "}
+                          <span style={{ color: "#e7b66c" }}>
+                            {suspensionResult.hp_after} PV
+                          </span>
+                        </strong>
+                      </div>
+
+                      <span
+                        style={{
+                          fontSize: "10px",
+                          color: "#91bd91",
+                          textAlign: "center"
+                        }}
+                      >
+                        <Shield
+                          size={11}
+                          style={{
+                            display: "inline",
+                            verticalAlign: "middle",
+                            marginRight: "4px"
+                          }}
+                        />
+                        ROLAGEM APLICADA E REGISTRADA NO HISTÓRICO
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {item.action === "manual" && (
+                <span
+                  style={{
+                    display: "block",
+                    marginTop: "8px",
+                    fontSize: "11px",
+                    color: "#c49b64"
+                  }}
+                >
+                  ROLAGEM MANUAL DO MESTRE — NÃO AUTOMATIZADA
+                </span>
+              )}
             </div>
           ))}
         </div>
