@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -75,6 +76,8 @@ export function VanExperience() {
   >({});
   const [operation, setOperation] = useState<OperationState | null>(null);
   const [operationError, setOperationError] = useState("");
+  const [effectiveStats, setEffectiveStats] = useState<VanRow | null>(null);
+  const [effectiveStatsError, setEffectiveStatsError] = useState("");
   const [role, setRole] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -114,6 +117,9 @@ export function VanExperience() {
       setOperationError(
         "Cliente Supabase indisponível neste ambiente."
       );
+      setEffectiveStatsError(
+        "Cliente Supabase indisponível neste ambiente."
+      );
       setLoading(false);
       setRefreshing(false);
       return;
@@ -134,6 +140,11 @@ export function VanExperience() {
         ),
         client
           .from("operation_state")
+          .select("*")
+          .eq("id", 1)
+          .maybeSingle(),
+        client
+          .from("van_effective_stats")
           .select("*")
           .eq("id", 1)
           .maybeSingle()
@@ -167,6 +178,11 @@ export function VanExperience() {
         error: { message: string } | null;
       };
 
+      const effectiveResult = results[VAN_TABLES.length + 1] as {
+        data: VanRow | null;
+        error: { message: string } | null;
+      };
+
       setData((current) => ({
         ...current,
         ...nextData
@@ -175,6 +191,11 @@ export function VanExperience() {
       setTableErrors(nextErrors);
       setOperation(opResult.data ?? null);
       setOperationError(opResult.error?.message ?? "");
+
+      setEffectiveStats(effectiveResult.data ?? null);
+      setEffectiveStatsError(
+        effectiveResult.error?.message ?? ""
+      );
     } catch (error: unknown) {
       if (
         !activeRef.current ||
@@ -454,16 +475,41 @@ export function VanExperience() {
   const state = data.van_state[0] ?? null;
 
   const hp = asNumber(state?.hp_current);
-  const hpMax = asNumber(state?.hp_max);
+
+  const hpMax =
+    asNumber(effectiveStats?.effective_hp_max) ??
+    asNumber(state?.hp_max);
+
   const fuel = asNumber(state?.fuel_dice);
-  const fuelMax = asNumber(state?.fuel_dice_max);
+
+  const fuelMax =
+    asNumber(effectiveStats?.effective_fuel_max) ??
+    asNumber(state?.fuel_dice_max);
+
   const defenseBase = asNumber(state?.base_defense);
   const driverAgi = asNumber(state?.driver_agi);
 
   const defense =
-    defenseBase !== null && driverAgi !== null
-      ? defenseBase + driverAgi
-      : null;
+    asNumber(effectiveStats?.effective_defense) ??
+    (
+      defenseBase !== null && driverAgi !== null
+        ? defenseBase + driverAgi
+        : null
+    );
+
+  const rd = asNumber(effectiveStats?.effective_rd);
+
+  const scrapCount =
+    asNumber(effectiveStats?.scrap_count) ??
+    asNumber(state?.scrap_count);
+
+  const scrapCapacity =
+    asNumber(effectiveStats?.effective_scrap_capacity) ??
+    asNumber(state?.scrap_capacity);
+
+  const storageCapacity =
+    asNumber(effectiveStats?.effective_storage_capacity) ??
+    asNumber(state?.storage_capacity);
 
   const tripActive = operation?.van_trip_active === true;
 
@@ -527,6 +573,17 @@ export function VanExperience() {
         </div>
       )}
 
+      {effectiveStatsError && (
+        <div
+          className={styles.inlineError}
+          role="status"
+        >
+          Melhorias da van: não foi possível carregar os atributos
+          efetivos. Os valores básicos estão sendo utilizados.
+          {" "}Detalhe: {effectiveStatsError}
+        </div>
+      )}
+
       <div className={styles.garage}>
         <VanStage
           view={view}
@@ -563,10 +620,11 @@ export function VanExperience() {
             defenseBase,
             driverAgi,
             defense,
+            rd,
+            scrapCount,
+            scrapCapacity,
             seatsMax: asNumber(state?.seats_max),
-            storageCapacity: asNumber(
-              state?.storage_capacity
-            )
+            storageCapacity
           }}
         />
       </div>
