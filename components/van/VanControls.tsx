@@ -12,7 +12,10 @@ import {
   Fuel,
   Shield,
   Utensils,
-  Wrench
+  Wrench,
+  Send,
+  Lock,
+  CheckCircle2
 } from "lucide-react";
 
 import type {
@@ -24,6 +27,7 @@ import type {
   VanZone
 } from "@/components/van/VanStage";
 
+import { supabase } from "@/lib/supabase";
 import styles from "@/app/van/van.module.css";
 
 export type VanTableKey =
@@ -47,6 +51,29 @@ type StateSummary = {
   defense: number | null;
   seatsMax: number | null;
   storageCapacity: number | null;
+};
+
+type Upgrade = VanRow & {
+  code?: string;
+  name?: string;
+  cost_scrap?: number;
+  description?: string;
+  mechanical_effect?: string;
+  requirements?: string;
+  max_acquisitions?: number;
+  counts_toward_limit?: boolean;
+  is_preinstalled?: boolean;
+};
+
+type InstalledUpgrade = VanRow & {
+  upgrade_code?: string;
+  quantity?: number;
+};
+
+type UpgradeRequest = VanRow & {
+  upgrade_code?: string;
+  status?: string;
+  request_note?: string;
 };
 
 const sections: {
@@ -80,7 +107,7 @@ const sections: {
     title: "MELHORIAS",
     table: "van_upgrade_catalog",
     icon: Wrench,
-    note: "Solicitações e instalações são exibidas separadamente."
+    note: "Solicite melhorias para a Van. A instalação depende de aprovação administrativa."
   },
   {
     id: "inventory",
@@ -202,6 +229,556 @@ function RecordList({ rows }: { rows: VanRow[] }) {
   );
 }
 
+function UpgradeCatalog({
+  catalog,
+  installed,
+  requests,
+  role,
+  onNotice,
+  onSubmitted
+}: {
+  catalog: VanRow[];
+  installed: VanRow[];
+  requests: VanRow[];
+  role: string | null;
+  onNotice: (message: string) => void;
+  onSubmitted: (code: string) => void;
+}) {
+  const [requestNote, setRequestNote] = useState("");
+  const [submitting, setSubmitting] = useState<string | null>(null);
+
+  const admin = role === "admin";
+  const operator = role === "operator";
+
+  const catalogItems = catalog as Upgrade[];
+  const installedItems = installed as InstalledUpgrade[];
+  const requestItems = requests as UpgradeRequest[];
+
+  const installedQuantity = (code: string) => {
+    return installedItems
+      .filter((item) => item.upgrade_code === code)
+      .reduce(
+        (total, item) => total + Number(item.quantity ?? 1),
+        0
+      );
+  };
+
+  const acquiredCount = catalogItems.reduce(
+    (total, item) => {
+      if (!item.counts_toward_limit) return total;
+
+      return total + installedQuantity(String(item.code));
+    },
+    0
+  );
+
+  const pendingFor = (code: string) =>
+    requestItems.some(
+      (request) =>
+        request.upgrade_code === code &&
+        request.status === "pending"
+    );
+
+  async function requestUpgrade(upgrade: Upgrade) {
+    const code = String(upgrade.code ?? "");
+
+    if (!code || !supabase) {
+      onNotice("NÃO FOI POSSÍVEL CONECTAR AO SUPABASE.");
+      return;
+    }
+
+    if (!operator) {
+      onNotice("APENAS JOGADORES PODEM ENVIAR SOLICITAÇÕES.");
+      return;
+    }
+
+    if (upgrade.is_preinstalled) {
+      onNotice("ESTA MELHORIA JÁ FAZ PARTE DA VAN.");
+      return;
+    }
+
+    if (pendingFor(code)) {
+      onNotice("JÁ EXISTE UMA SOLICITAÇÃO PENDENTE PARA ESTA MELHORIA.");
+      return;
+    }
+
+    const acquired = installedQuantity(code);
+    const maximum = Number(upgrade.max_acquisitions ?? 1);
+
+    if (acquired >= maximum) {
+      onNotice("LIMITE DE AQUISIÇÕES DESTA MELHORIA ATINGIDO.");
+      return;
+    }
+
+    if (
+      upgrade.counts_toward_limit &&
+      acquiredCount >= 5
+    ) {
+      onNotice("A VAN JÁ POSSUI CINCO MELHORIAS ADICIONAIS.");
+      return;
+    }
+
+    setSubmitting(code);
+    onNotice("");
+
+    try {
+      const {
+        data: { user },
+        error: userError
+      } = await supabase.auth.getUser();
+
+      if (userError || !user) {
+        throw new Error("SUA SESSÃO NÃO FOI CONFIRMADA.");
+      }
+
+      const { error } = await supabase
+        .from("van_upgrade_requests")
+        .insert({
+          upgrade_code: code,
+          requested_by: user.id,
+          status: "pending",
+          request_note: requestNote.trim() || null
+        });
+
+      if (error) {
+        throw error;
+      }
+
+      onSubmitted(code);
+      setRequestNote("");
+      onNotice(`SOLICITAÇÃO DE "${upgrade.name}" ENVIADA COM SUCESSO.`);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "ERRO DESCONHECIDO.";
+
+      onNotice(`FALHA AO SOLICITAR MELHORIA: ${message}`);
+    } finally {
+      setSubmitting(null);
+    }
+  }
+
+  const statusLabel = (status: string) => {
+    switch (status) {
+      case "pending":
+        return "AGUARDANDO APROVAÇÃO";
+      case "approved":
+        return "APROVADA";
+      case "rejected":
+        return "REJEITADA";
+      default:
+        return status.toUpperCase();
+    }
+  };
+
+  return (
+    <div style={{ display: "grid", gap: 18 }}>
+      <div
+        style={{
+          padding: 16,
+          border: "1px solid rgba(255,255,255,0.13)",
+          background: "rgba(255,255,255,0.025)",
+          borderRadius: 8
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap"
+          }}
+        >
+          <div>
+            <span className={styles.eyebrow}>
+              CAPACIDADE DE MELHORIAS
+            </span>
+
+            <strong
+              style={{
+                display: "block",
+                fontSize: 24,
+                marginTop: 5
+              }}
+            >
+              {acquiredCount} / 5
+            </strong>
+          </div>
+
+          <span
+            style={{
+              fontSize: 11,
+              color: "rgba(255,255,255,0.55)"
+            }}
+          >
+            MELHORIAS ADICIONAIS INSTALADAS
+          </span>
+        </div>
+
+        <div
+          style={{
+            height: 5,
+            background: "rgba(255,255,255,0.09)",
+            borderRadius: 5,
+            marginTop: 12,
+            overflow: "hidden"
+          }}
+        >
+          <div
+            style={{
+              width: `${Math.min(100, (acquiredCount / 5) * 100)}%`,
+              height: "100%",
+              background: "#b02c2c",
+              transition: "width 0.2s"
+            }}
+          />
+        </div>
+
+        <p
+          style={{
+            fontSize: 11,
+            color: "rgba(255,255,255,0.5)",
+            margin: "10px 0 0"
+          }}
+        >
+          Computador, Frigobar e Bancos Reclináveis não ocupam
+          espaços do limite.
+        </p>
+      </div>
+
+      {!admin && (
+        <div style={{ display: "grid", gap: 7 }}>
+          <label
+            htmlFor="upgrade-request-note"
+            className={styles.eyebrow}
+          >
+            OBSERVAÇÃO DA SOLICITAÇÃO · OPCIONAL
+          </label>
+
+          <textarea
+            id="upgrade-request-note"
+            value={requestNote}
+            onChange={(event) => setRequestNote(event.target.value)}
+            maxLength={500}
+            placeholder="Explique por que esta melhoria é necessária..."
+            rows={3}
+            style={{
+              width: "100%",
+              resize: "vertical",
+              padding: 12,
+              color: "inherit",
+              background: "rgba(0,0,0,0.25)",
+              border: "1px solid rgba(255,255,255,0.16)",
+              borderRadius: 6,
+              font: "inherit",
+              fontSize: 12
+            }}
+          />
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))",
+          gap: 12
+        }}
+      >
+        {catalogItems.map((upgrade) => {
+          const code = String(upgrade.code ?? "");
+          const quantity = installedQuantity(code);
+          const maximum = Number(upgrade.max_acquisitions ?? 1);
+          const preinstalled = Boolean(upgrade.is_preinstalled);
+          const pending = pendingFor(code);
+          const reachedMaximum = quantity >= maximum;
+
+          const reachedGlobalLimit =
+            Boolean(upgrade.counts_toward_limit) &&
+            acquiredCount >= 5;
+
+          const unavailable =
+            preinstalled ||
+            reachedMaximum ||
+            reachedGlobalLimit ||
+            pending;
+
+          return (
+            <article
+              key={code}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 11,
+                padding: 14,
+                minWidth: 0,
+                border: "1px solid rgba(255,255,255,0.13)",
+                borderTop: preinstalled
+                  ? "2px solid #858585"
+                  : quantity > 0
+                    ? "2px solid #4b9369"
+                    : "2px solid rgba(176,44,44,0.65)",
+                background: "rgba(255,255,255,0.025)",
+                borderRadius: 7
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <span
+                    style={{
+                      fontSize: 9,
+                      letterSpacing: 1.2,
+                      color: "rgba(255,255,255,0.45)"
+                    }}
+                  >
+                    {String(upgrade.category ?? "MELHORIA").toUpperCase()}
+                  </span>
+
+                  <h3
+                    style={{
+                      fontSize: 15,
+                      margin: "5px 0 0",
+                      overflowWrap: "anywhere"
+                    }}
+                  >
+                    {upgrade.name ?? code}
+                  </h3>
+                </div>
+
+                {preinstalled ? (
+                  <Lock size={16} />
+                ) : quantity > 0 ? (
+                  <CheckCircle2 size={17} color="#65b984" />
+                ) : null}
+              </div>
+
+              <p
+                style={{
+                  fontSize: 11,
+                  lineHeight: 1.55,
+                  color: "rgba(255,255,255,0.65)",
+                  margin: 0,
+                  whiteSpace: "pre-wrap"
+                }}
+              >
+                {upgrade.description || "Nenhuma descrição cadastrada."}
+              </p>
+
+              {upgrade.mechanical_effect && (
+                <div
+                  style={{
+                    padding: 9,
+                    background: "rgba(255,255,255,0.035)",
+                    borderRadius: 4
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 9,
+                      color: "rgba(255,255,255,0.45)",
+                      letterSpacing: 1
+                    }}
+                  >
+                    EFEITO MECÂNICO
+                  </span>
+
+                  <p
+                    style={{
+                      fontSize: 11,
+                      lineHeight: 1.5,
+                      margin: "5px 0 0",
+                      whiteSpace: "pre-wrap"
+                    }}
+                  >
+                    {upgrade.mechanical_effect}
+                  </p>
+                </div>
+              )}
+
+              {upgrade.requirements && (
+                <p
+                  style={{
+                    fontSize: 10,
+                    lineHeight: 1.5,
+                    color: "#d2ad75",
+                    margin: 0
+                  }}
+                >
+                  REQUISITOS: {upgrade.requirements}
+                </p>
+              )}
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  fontSize: 10,
+                  color: "rgba(255,255,255,0.65)"
+                }}
+              >
+                <span>
+                  CUSTO: {Number(upgrade.cost_scrap ?? 0)} SUCATA
+                </span>
+
+                <span>
+                  {quantity} / {maximum} INSTALADAS
+                </span>
+              </div>
+
+              {preinstalled && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: "#aaa"
+                  }}
+                >
+                  <Lock size={11} style={{ verticalAlign: "middle" }} />{" "}
+                  PRÉ-INSTALADA DE FÁBRICA
+                </span>
+              )}
+
+              {!admin && (
+                <button
+                  type="button"
+                  disabled={unavailable || submitting === code}
+                  onClick={() => requestUpgrade(upgrade)}
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    gap: 8,
+                    width: "100%",
+                    padding: "10px 8px",
+                    border: "1px solid rgba(255,255,255,0.18)",
+                    borderRadius: 4,
+                    background: unavailable
+                      ? "rgba(255,255,255,0.04)"
+                      : "#8d2525",
+                    color: unavailable
+                      ? "rgba(255,255,255,0.4)"
+                      : "#fff",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    letterSpacing: 0.7,
+                    cursor: unavailable ? "not-allowed" : "pointer"
+                  }}
+                >
+                  {submitting === code ? (
+                    "ENVIANDO..."
+                  ) : preinstalled ? (
+                    "PRÉ-INSTALADA"
+                  ) : pending ? (
+                    "SOLICITAÇÃO PENDENTE"
+                  ) : reachedMaximum ? (
+                    "LIMITE ATINGIDO"
+                  ) : reachedGlobalLimit ? (
+                    "LIMITE DA VAN ATINGIDO"
+                  ) : (
+                    <>
+                      <Send size={13} />
+                      SOLICITAR MELHORIA
+                    </>
+                  )}
+                </button>
+              )}
+
+              {admin && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: "rgba(255,255,255,0.45)"
+                  }}
+                >
+                  GERENCIAMENTO PELO PAINEL ADMINISTRATIVO
+                </span>
+              )}
+            </article>
+          );
+        })}
+      </div>
+
+      {requestItems.length > 0 && (
+        <div style={{ display: "grid", gap: 9 }}>
+          <h3
+            style={{
+              fontSize: 12,
+              letterSpacing: 1,
+              margin: "8px 0 0"
+            }}
+          >
+            SOLICITAÇÕES RECENTES
+          </h3>
+
+          {requestItems.map((request, index) => {
+            const upgrade = catalogItems.find(
+              (item) => item.code === request.upgrade_code
+            );
+
+            const status = String(request.status ?? "unknown");
+
+            return (
+              <div
+                key={String(request.id ?? index)}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: 11,
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 5
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: 11 }}>
+                    {upgrade?.name ?? request.upgrade_code}
+                  </strong>
+
+                  {request.request_note && (
+                    <p
+                      style={{
+                        fontSize: 10,
+                        color: "rgba(255,255,255,0.5)",
+                        margin: "4px 0 0"
+                      }}
+                    >
+                      {request.request_note}
+                    </p>
+                  )}
+                </div>
+
+                <span
+                  style={{
+                    fontSize: 9,
+                    textAlign: "right",
+                    color:
+                      status === "approved"
+                        ? "#65b984"
+                        : status === "rejected"
+                          ? "#d77b7b"
+                          : "#d2ad75"
+                  }}
+                >
+                  {statusLabel(status)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function VanControls({
   data,
   errors,
@@ -224,6 +801,7 @@ export function VanControls({
   const router = useRouter();
 
   const [active, setActive] = useState("condition");
+  const [submittedCodes, setSubmittedCodes] = useState<string[]>([]);
 
   const admin = role === "admin";
   const state = data.van_state[0];
@@ -439,23 +1017,19 @@ export function VanControls({
             const Icon = section.icon;
 
             const tableRows =
-              section.id === "upgrades"
+              section.id === "requests"
                 ? [
-                    ...data.van_upgrade_catalog,
-                    ...data.van_upgrades
+                    ...data.van_upgrade_requests,
+                    ...data.van_repairs
                   ]
-                : section.id === "requests"
-                  ? [
-                      ...data.van_upgrade_requests,
-                      ...data.van_repairs
-                    ]
-                  : data[section.table];
+                : data[section.table];
 
             const relatedTables: VanTableKey[] =
               section.id === "upgrades"
                 ? [
                     "van_upgrade_catalog",
-                    "van_upgrades"
+                    "van_upgrades",
+                    "van_upgrade_requests"
                   ]
                 : section.id === "requests"
                   ? [
@@ -494,48 +1068,100 @@ export function VanControls({
                 </div>
 
                 {section.id === "upgrades" && (
-                  <p className={styles.subheading}>
-                    CATÁLOGO · INSTALADAS
-                  </p>
+                  <>
+                    {failedTables.length > 0 &&
+                      failedTables.map((table) => (
+                        <div
+                          className={styles.dataError}
+                          key={table}
+                        >
+                          <AlertTriangle size={16} />
+
+                          <div>
+                            <strong>
+                              {table.toUpperCase()} — LEITURA
+                              BLOQUEADA OU INDISPONÍVEL
+                            </strong>
+
+                            <p>{errors[table]}</p>
+                          </div>
+                        </div>
+                      ))}
+
+                    {loading ? (
+                      <p className={styles.emptyData}>
+                        CONSULTANDO SUPABASE…
+                      </p>
+                    ) : failedTables.length > 0 ? (
+                      <p className={styles.emptyData}>
+                        NÃO FOI POSSÍVEL CARREGAR O CATÁLOGO COMPLETO.
+                      </p>
+                    ) : (
+                      <UpgradeCatalog
+                        catalog={data.van_upgrade_catalog}
+                        installed={data.van_upgrades}
+                        requests={[
+                          ...data.van_upgrade_requests,
+                          ...submittedCodes.map((code) => ({
+                            upgrade_code: code,
+                            status: "pending"
+                          }))
+                        ]}
+                        role={role}
+                        onNotice={setNotice}
+                        onSubmitted={(code) => {
+                          setSubmittedCodes((previous) =>
+                            previous.includes(code)
+                              ? previous
+                              : [...previous, code]
+                          );
+                        }}
+                      />
+                    )}
+                  </>
                 )}
 
-                {section.id === "requests" && (
-                  <p className={styles.subheading}>
-                    MELHORIAS · REPAROS
-                  </p>
-                )}
+                {section.id !== "upgrades" && (
+                  <>
+                    {section.id === "requests" && (
+                      <p className={styles.subheading}>
+                        MELHORIAS · REPAROS
+                      </p>
+                    )}
 
-                {failedTables.length > 0 &&
-                  failedTables.map((table) => (
-                    <div
-                      className={styles.dataError}
-                      key={table}
-                    >
-                      <AlertTriangle size={16} />
+                    {failedTables.length > 0 &&
+                      failedTables.map((table) => (
+                        <div
+                          className={styles.dataError}
+                          key={table}
+                        >
+                          <AlertTriangle size={16} />
 
-                      <div>
-                        <strong>
-                          {table.toUpperCase()} — LEITURA
-                          BLOQUEADA OU INDISPONÍVEL
-                        </strong>
+                          <div>
+                            <strong>
+                              {table.toUpperCase()} — LEITURA
+                              BLOQUEADA OU INDISPONÍVEL
+                            </strong>
 
-                        <p>{errors[table]}</p>
-                      </div>
-                    </div>
-                  ))}
+                            <p>{errors[table]}</p>
+                          </div>
+                        </div>
+                      ))}
 
-                {loading ? (
-                  <p className={styles.emptyData}>
-                    CONSULTANDO SUPABASE…
-                  </p>
-                ) : (
-                  <RecordList rows={tableRows} />
-                )}
+                    {loading ? (
+                      <p className={styles.emptyData}>
+                        CONSULTANDO SUPABASE…
+                      </p>
+                    ) : (
+                      <RecordList rows={tableRows} />
+                    )}
 
-                {section.note && (
-                  <p className={styles.policyNote}>
-                    {section.note}
-                  </p>
+                    {section.note && (
+                      <p className={styles.policyNote}>
+                        {section.note}
+                      </p>
+                    )}
+                  </>
                 )}
 
                 {hasAdminAction && (
