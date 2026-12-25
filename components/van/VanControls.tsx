@@ -341,7 +341,7 @@ function UpgradeCatalog({
           upgrade_code: code,
           requested_by: user.id,
           status: "pending",
-          request_note: requestNote.trim() || null
+          request_note: requestNote.trim()
         });
 
       if (error) {
