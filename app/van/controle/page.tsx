@@ -436,6 +436,168 @@ export default function VanAdminPage() {
     }
   }
 
+  // ADICIONA OU REMOVE MANUALMENTE UMA OCORRÊNCIA DE DEFEITO.
+  async function changeDefect(
+    defect: DefectDefinition,
+    action: "add" | "remove"
+  ) {
+    const client = supabase;
+
+    if (!client) {
+      setNotice("CLIENTE SUPABASE INDISPONÍVEL.");
+      return;
+    }
+
+    if (isDestroyed) {
+      setNotice(
+        "A VAN ESTÁ DESTRUÍDA. INTRODUZA UMA NOVA VAN ANTES DE ALTERAR OS DEFEITOS."
+      );
+      return;
+    }
+
+    if (saving) return;
+
+    const db: SupabaseClient = client;
+
+    setSaving(true);
+    setNotice("");
+
+    try {
+      const { data: userData, error: userError } =
+        await db.auth.getUser();
+
+      if (userError) throw userError;
+
+      const actorId = userData.user?.id ?? null;
+
+      const { data: existing, error: selectError } = await db
+        .from("van_defects")
+        .select("*")
+        .eq("defect_code", defect.code)
+        .maybeSingle();
+
+      if (selectError) throw selectError;
+
+      const currentQuantity = existing
+        ? Math.max(0, numberValue(existing.quantity))
+        : 0;
+
+      let newQuantity = currentQuantity;
+
+      if (action === "add") {
+        if (currentQuantity >= defect.max) {
+          setNotice(
+            `${defect.name.toUpperCase()}: LIMITE MÁXIMO DE ${defect.max} OCORRÊNCIA(S) ATINGIDO.`
+          );
+          return;
+        }
+
+        newQuantity = currentQuantity + 1;
+
+        if (existing) {
+          const { error: updateError } = await db
+            .from("van_defects")
+            .update({
+              quantity: newQuantity,
+              updated_at: new Date().toISOString(),
+              updated_by: actorId
+            })
+            .eq("id", existing.id);
+
+          if (updateError) throw updateError;
+        } else {
+          const { error: insertError } = await db
+            .from("van_defects")
+            .insert({
+              defect_code: defect.code,
+              defect_name: defect.name,
+              quantity: newQuantity,
+              max_quantity: defect.max,
+              description: defect.description,
+              updated_by: actorId
+            });
+
+          if (insertError) throw insertError;
+        }
+      } else {
+        if (!existing || currentQuantity <= 0) {
+          setNotice(
+            `${defect.name.toUpperCase()}: NÃO EXISTE NENHUMA OCORRÊNCIA PARA REMOVER.`
+          );
+          return;
+        }
+
+        newQuantity = currentQuantity - 1;
+
+        if (newQuantity === 0) {
+          const { error: deleteError } = await db
+            .from("van_defects")
+            .delete()
+            .eq("id", existing.id);
+
+          if (deleteError) throw deleteError;
+        } else {
+          const { error: updateError } = await db
+            .from("van_defects")
+            .update({
+              quantity: newQuantity,
+              updated_at: new Date().toISOString(),
+              updated_by: actorId
+            })
+            .eq("id", existing.id);
+
+          if (updateError) throw updateError;
+        }
+      }
+
+      const actionName =
+        action === "add" ? "ADICIONADO" : "REMOVIDO";
+
+      const description =
+        newQuantity === 0
+          ? `${defect.name.toUpperCase()} REMOVIDO COMPLETAMENTE DO REGISTRO MANUAL.`
+          : `${actionName}: ${defect.name.toUpperCase()} (${newQuantity}/${defect.max}).`;
+
+      const { error: historyError } = await db
+        .from("van_events")
+        .insert({
+          event_type:
+            action === "add"
+              ? "admin_defect_added"
+              : "admin_defect_removed",
+          description: `ALTERAÇÃO MANUAL DE DEFEITO: ${description}`,
+          event_data: {
+            manual_change: true,
+            action,
+            defect_code: defect.code,
+            defect_name: defect.name,
+            quantity_before: currentQuantity,
+            quantity_after: newQuantity,
+            maximum: defect.max
+          },
+          actor_id: actorId
+        });
+
+      await loadData();
+
+      setNotice(
+        historyError
+          ? `${description} AVISO: NÃO FOI POSSÍVEL REGISTRAR NO HISTÓRICO.`
+          : description
+      );
+    } catch (error) {
+      console.error("Erro ao alterar defeito manualmente:", error);
+
+      setNotice(
+        error instanceof Error
+          ? `FALHA AO ALTERAR DEFEITO: ${error.message}`
+          : "NÃO FOI POSSÍVEL ALTERAR O DEFEITO."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   // PROCESSAMENTO DO DANO E DA ROLAGEM DE DANO MASSIVO.
   async function applyDamage() {
     const client = supabase;
@@ -1128,8 +1290,8 @@ export default function VanAdminPage() {
           <h2>CONTROLE DE DEFEITOS</h2>
 
           <p className="lead">
-            REGISTRO DOS OITO DEFEITOS POSSÍVEIS DA UNIDADE.
-            OS ESTADOS SÃO CONSULTADOS NO BANCO DE DADOS.
+            GERENCIAMENTO MANUAL E AUTOMÁTICO DOS OITO DEFEITOS
+            POSSÍVEIS DA UNIDADE.
           </p>
 
           <div className="admin-grid" style={{ marginBottom: 24 }}>
@@ -1162,6 +1324,7 @@ export default function VanAdminPage() {
             >
               ESTA VAN FOI DESTRUÍDA. A LISTA ABAIXO REPRESENTA
               OS DEFEITOS REGISTRADOS NA UNIDADE DESTRUÍDA.
+              NÃO É POSSÍVEL ALTERAR SEUS DEFEITOS.
             </div>
           )}
 
@@ -1174,7 +1337,7 @@ export default function VanAdminPage() {
           <button
             className="primary-action"
             onClick={() => void loadData()}
-            disabled={loading}
+            disabled={loading || saving}
             style={{ marginBottom: 20 }}
           >
             {loading ? "CONSULTANDO..." : "ATUALIZAR DEFEITOS"}
@@ -1194,7 +1357,6 @@ export default function VanAdminPage() {
                   : 0;
 
                 const isActive = quantity > 0;
-
                 const maximum = defect.max;
                 const reachedLimit = quantity >= maximum;
 
@@ -1317,7 +1479,8 @@ export default function VanAdminPage() {
                       >
                         <small>
                           ATENÇÃO: A QUARTA OCORRÊNCIA PROVOCA A
-                          EXPLOSÃO COMPLETA DA VAN.
+                          EXPLOSÃO COMPLETA DA VAN. O CONTROLE MANUAL
+                          PERMITE REGISTRAR ATÉ TRÊS OCORRÊNCIAS.
                         </small>
                       </div>
                     )}
@@ -1337,6 +1500,73 @@ export default function VanAdminPage() {
                         </small>
                       </div>
                     )}
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        marginTop: 18,
+                        paddingTop: 14,
+                        borderTop: "1px solid rgba(255,255,255,0.08)"
+                      }}
+                    >
+                      <button
+                        className="primary-action"
+                        disabled={
+                          saving ||
+                          isDestroyed ||
+                          reachedLimit
+                        }
+                        onClick={() =>
+                          void changeDefect(defect, "add")
+                        }
+                        style={{
+                          flex: "1 1 120px",
+                          opacity:
+                            saving || isDestroyed || reachedLimit
+                              ? 0.5
+                              : 1
+                        }}
+                      >
+                        {saving ? "AGUARDE..." : "+ ADICIONAR"}
+                      </button>
+
+                      <button
+                        className="primary-action"
+                        disabled={
+                          saving ||
+                          isDestroyed ||
+                          !isActive
+                        }
+                        onClick={() =>
+                          void changeDefect(defect, "remove")
+                        }
+                        style={{
+                          flex: "1 1 120px",
+                          border: "1px solid rgba(255,255,255,0.25)",
+                          background: "rgba(255,255,255,0.05)",
+                          opacity:
+                            saving || isDestroyed || !isActive
+                              ? 0.5
+                              : 1
+                        }}
+                      >
+                        − REMOVER 1
+                      </button>
+                    </div>
+
+                    {reachedLimit && (
+                      <small
+                        style={{
+                          display: "block",
+                          marginTop: 10,
+                          color: "#ff7777"
+                        }}
+                      >
+                        LIMITE MÁXIMO DE OCORRÊNCIAS ATINGIDO.
+                      </small>
+                    )}
                   </article>
                 );
               })}
@@ -1344,10 +1574,12 @@ export default function VanAdminPage() {
           )}
 
           <div className="admin-notice" style={{ marginTop: 24 }}>
-            ESTA ÁREA É DE CONSULTA. OS DEFEITOS SÃO REGISTRADOS
-            AUTOMATICAMENTE PELA MECÂNICA DE DANO MASSIVO.
-            EFEITOS QUE DEPENDEM DE TESTES OU DECISÕES DO MESTRE
-            NÃO SÃO EXECUTADOS AUTOMATICAMENTE PELO APLICATIVO.
+            OS DEFEITOS PODEM SER REGISTRADOS AUTOMATICAMENTE
+            PELA MECÂNICA DE DANO MASSIVO OU MANUALMENTE PELO
+            ADMINISTRADOR. TODA ALTERAÇÃO MANUAL É REGISTRADA
+            NO HISTÓRICO. EFEITOS QUE DEPENDEM DE TESTES OU
+            DECISÕES DO MESTRE NÃO SÃO EXECUTADOS AUTOMATICAMENTE
+            PELO APLICATIVO.
           </div>
         </div>
       )}
