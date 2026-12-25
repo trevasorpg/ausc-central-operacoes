@@ -49,6 +49,9 @@ type StateSummary = {
   defenseBase: number | null;
   driverAgi: number | null;
   defense: number | null;
+  rd: number | null;
+  scrapCount: number | null;
+  scrapCapacity: number | null;
   seatsMax: number | null;
   storageCapacity: number | null;
 };
@@ -846,7 +849,6 @@ export function VanControls({
   const [submittedCodes, setSubmittedCodes] = useState<string[]>([]);
 
   const admin = role === "admin";
-  const state = data.van_state[0];
 
   const hpLow =
     stateSummary.hp !== null &&
@@ -950,7 +952,21 @@ export function VanControls({
 
           <small>
             BASE {stateSummary.defenseBase ?? "—"} + AGI{" "}
-            {stateSummary.driverAgi ?? "—"}
+            {stateSummary.driverAgi ?? "—"} + MELHORIAS
+          </small>
+        </div>
+
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>
+            RESISTÊNCIA A DANO
+          </span>
+
+          <strong>
+            {stateSummary.rd ?? "—"}
+          </strong>
+
+          <small>
+            RD TOTAL DA VAN
           </small>
         </div>
 
@@ -960,17 +976,16 @@ export function VanControls({
           </span>
 
           <strong>
-            {state?.scrap_count === undefined
-              ? "—"
-              : readable(state.scrap_count)}
+            {stateSummary.scrapCount ?? "—"}
 
             <small>
-              {" "}/{" "}
-              {state?.scrap_capacity === undefined
-                ? "—"
-                : readable(state.scrap_capacity)}
+              {" "}/ {stateSummary.scrapCapacity ?? "—"}
             </small>
           </strong>
+
+          <small>
+            CAPACIDADE TOTAL
+          </small>
         </div>
 
         <div className={styles.metric}>
