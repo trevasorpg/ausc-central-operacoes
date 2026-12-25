@@ -327,7 +327,11 @@ function UpgradeCatalog({
         error: userError
       } = await supabase.auth.getUser();
 
-      if (userError || !user) {
+      if (userError) {
+        throw userError;
+      }
+
+      if (!user) {
         throw new Error("SUA SESSÃO NÃO FOI CONFIRMADA.");
       }
 
@@ -347,13 +351,51 @@ function UpgradeCatalog({
       onSubmitted(code);
       setRequestNote("");
       onNotice(`SOLICITAÇÃO DE "${upgrade.name}" ENVIADA COM SUCESSO.`);
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "ERRO DESCONHECIDO.";
+    } catch (error: unknown) {
+      console.error(
+        "[AUSC] Erro ao solicitar melhoria:",
+        error
+      );
 
-      onNotice(`FALHA AO SOLICITAR MELHORIA: ${message}`);
+      let message = "ERRO DESCONHECIDO.";
+      let details = "";
+      let codeError = "";
+
+      if (error instanceof Error) {
+        message = error.message;
+      } else if (
+        typeof error === "object" &&
+        error !== null
+      ) {
+        const dbError = error as {
+          message?: string;
+          details?: string;
+          hint?: string;
+          code?: string;
+        };
+
+        message = dbError.message || message;
+        details = dbError.details || "";
+        codeError = dbError.code || "";
+
+        if (dbError.hint) {
+          details += details
+            ? ` | DICA: ${dbError.hint}`
+            : `DICA: ${dbError.hint}`;
+        }
+      }
+
+      const diagnostic = [
+        message,
+        codeError ? `CÓDIGO: ${codeError}` : "",
+        details
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      onNotice(
+        `FALHA AO SOLICITAR MELHORIA: ${diagnostic}`
+      );
     } finally {
       setSubmitting(null);
     }
