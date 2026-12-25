@@ -1796,6 +1796,22 @@ export default function VanAdminPage() {
                 const upgradeName =
                   catalogEntry?.name ?? request.upgrade_code;
 
+                const requestDetails: [string, unknown][] = [
+                  ["CÓDIGO", request.upgrade_code],
+                  [
+                    "CUSTO EM SUCATAS",
+                    catalogEntry
+                      ? `${readable(catalogEntry.cost_scrap)} SUCATAS`
+                      : "NÃO ENCONTRADO NO CATÁLOGO"
+                  ],
+                  ["SOLICITANTE", request.requested_by],
+                  ["DATA DA SOLICITAÇÃO", createdAt],
+                  ["OBSERVAÇÃO DO OPERADOR", request.request_note],
+                  ["ANALISADO POR", request.reviewed_by],
+                  ["DATA DA ANÁLISE", reviewedAt],
+                  ["OBSERVAÇÃO ADMINISTRATIVA", request.review_note]
+                ];
+
                 return (
                   <article
                     className="admin-card"
@@ -1850,23 +1866,9 @@ export default function VanAdminPage() {
                         borderTop: "1px solid rgba(255,255,255,0.08)"
                       }}
                     >
-                      {[
-                        ["CÓDIGO", request.upgrade_code],
-                        [
-                          "CUSTO EM SUCATAS",
-                          catalogEntry
-                            ? `${readable(catalogEntry.cost_scrap)} SUCATAS`
-                            : "NÃO ENCONTRADO NO CATÁLOGO"
-                        ],
-                        ["SOLICITANTE", request.requested_by],
-                        ["DATA DA SOLICITAÇÃO", createdAt],
-                        ["OBSERVAÇÃO DO OPERADOR", request.request_note],
-                        ["ANALISADO POR", request.reviewed_by],
-                        ["DATA DA ANÁLISE", reviewedAt],
-                        ["OBSERVAÇÃO ADMINISTRATIVA", request.review_note]
-                      ].map(([label, value]) => (
+                      {requestDetails.map(([label, value]) => (
                         <div
-                          key={String(label)}
+                          key={label}
                           style={{
                             padding: "10px 0",
                             borderBottom:
