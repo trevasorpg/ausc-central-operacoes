@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,7 +8,8 @@ import {
   VanStage,
   type VanView,
   type VanZone,
-  type SuspensionRollResult
+  type SuspensionRollResult,
+  type OverheatedEngineRollResult
 } from "@/components/van/VanStage";
 import styles from "@/app/van/van.module.css";
 
@@ -89,6 +89,11 @@ export function VanExperience() {
   const [suspensionRolling, setSuspensionRolling] = useState(false);
   const [suspensionResult, setSuspensionResult] =
     useState<SuspensionRollResult | null>(null);
+
+  const [overheatedEngineRolling, setOverheatedEngineRolling] =
+    useState(false);
+  const [overheatedEngineResult, setOverheatedEngineResult] =
+    useState<OverheatedEngineRollResult | null>(null);
 
   const activeRef = useRef(true);
   const refreshTimerRef = useRef<number | null>(null);
@@ -247,6 +252,69 @@ export function VanExperience() {
       setSuspensionRolling(false);
     }
   }, [role, suspensionRolling, loadData]);
+
+  const rollOverheatedEngine = useCallback(async () => {
+    if (role !== "admin") {
+      setNotice("APENAS O MESTRE PODE REALIZAR ESTA ROLAGEM.");
+      return;
+    }
+
+    const client = supabase;
+
+    if (client === null) {
+      setNotice("ERRO: CLIENTE SUPABASE INDISPONÍVEL.");
+      return;
+    }
+
+    if (overheatedEngineRolling) {
+      return;
+    }
+
+    setOverheatedEngineRolling(true);
+    setOverheatedEngineResult(null);
+    setNotice("");
+
+    try {
+      const { data: result, error } = await client.rpc(
+        "roll_van_overheated_engine"
+      );
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const payload =
+        result as unknown as OverheatedEngineRollResult;
+
+      if (
+        !payload ||
+        !Number.isInteger(payload.roll) ||
+        payload.roll < 1 ||
+        payload.roll > 6 ||
+        !["stable", "total_loss"].includes(payload.outcome)
+      ) {
+        throw new Error(
+          "O banco retornou um resultado de rolagem inválido."
+        );
+      }
+
+      setOverheatedEngineResult(payload);
+
+      setNotice(
+        payload.outcome === "total_loss"
+          ? "RESULTADO ÍMPAR: PERDA TOTAL APLICADA À VAN."
+          : "RESULTADO PAR: MOTOR PERMANECEU ESTÁVEL."
+      );
+
+      await loadData(true);
+    } catch (error: unknown) {
+      setNotice(
+        `FALHA NA ROLAGEM: ${getErrorMessage(error)}`
+      );
+    } finally {
+      setOverheatedEngineRolling(false);
+    }
+  }, [role, overheatedEngineRolling, loadData]);
 
   useEffect(() => {
     activeRef.current = true;
@@ -471,6 +539,10 @@ export function VanExperience() {
           suspensionRolling={suspensionRolling}
           suspensionResult={suspensionResult}
           onSuspensionRoll={rollSuspensionDamage}
+          canRollOverheatedEngine={role === "admin"}
+          overheatedEngineRolling={overheatedEngineRolling}
+          overheatedEngineResult={overheatedEngineResult}
+          onOverheatedEngineRoll={rollOverheatedEngine}
         />
 
         <VanControls
