@@ -881,10 +881,35 @@ export default function VanAdminPage() {
     } catch (error) {
       console.error("Erro ao substituir Van:", error);
 
+      const errorData = error as {
+        message?: unknown;
+        details?: unknown;
+        hint?: unknown;
+        code?: unknown;
+      };
+
+      const errorMessage =
+        typeof errorData?.message === "string"
+          ? errorData.message
+          : "ERRO DESCONHECIDO";
+
+      const errorDetails =
+        typeof errorData?.details === "string"
+          ? ` | DETALHES: ${errorData.details}`
+          : "";
+
+      const errorHint =
+        typeof errorData?.hint === "string"
+          ? ` | ORIENTAÇÃO: ${errorData.hint}`
+          : "";
+
+      const errorCode =
+        typeof errorData?.code === "string"
+          ? ` | CÓDIGO: ${errorData.code}`
+          : "";
+
       setNotice(
-        error instanceof Error
-          ? `FALHA AO INTRODUZIR NOVA VAN: ${error.message}`
-          : "NÃO FOI POSSÍVEL INTRODUZIR A NOVA VAN."
+        `FALHA AO INTRODUZIR NOVA VAN: ${errorMessage}${errorDetails}${errorHint}${errorCode}`
       );
     } finally {
       setReplacing(false);
