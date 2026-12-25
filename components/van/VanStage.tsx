@@ -159,12 +159,50 @@ const zones: {
   }
 ];
 
-function defectText(row: VanRow, key: string) {
-  const value = row[key];
+function normalizeDefect(value: unknown): string {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase()
+    .trim();
+}
 
-  return value === null || value === undefined || value === ""
-    ? "—"
-    : String(value);
+function getDrivingInstruction(row: VanRow) {
+  const code = normalizeDefect(row.defect_code);
+  const name = normalizeDefect(row.defect_name);
+
+  const quantity = Number(row.quantity ?? 1);
+
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return null;
+  }
+
+  const isSuspension =
+    code === "suspensao danificada" ||
+    name === "suspensao danificada";
+
+  if (isSuspension) {
+    return {
+      title: "SUSPENSÃO DANIFICADA",
+      description:
+        "Ao atravessar terreno difícil, o mestre deve rolar manualmente 2d6 de dano por rodada."
+    };
+  }
+
+  const isOverheatedEngine =
+    code === "motor superaquecido" ||
+    name === "motor superaquecido";
+
+  if (isOverheatedEngine) {
+    return {
+      title: "MOTOR SUPERAQUECIDO",
+      description:
+        "Quando a Van percorrer pelo menos metade do deslocamento na rodada, o mestre deve rolar manualmente 1d6. Resultado ímpar causa Perda Total."
+    };
+  }
+
+  return null;
 }
 
 export function VanStage({
@@ -189,6 +227,21 @@ export function VanStage({
   const selectedZone = zones.find(
     item => item.id === zone
   );
+
+  const activeDrivingInstructions = defects
+    .map((row, index) => ({
+      ...getDrivingInstruction(row),
+      key: `${String(row.defect_code ?? "defect")}-${index}`
+    }))
+    .filter(
+      (
+        item
+      ): item is {
+        title: string;
+        description: string;
+        key: string;
+      } => Boolean(item.title && item.description)
+    );
 
   function movePerspective(direction: -1 | 1) {
     setPerspectiveIndex(index =>
@@ -379,6 +432,59 @@ export function VanStage({
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {activeDrivingInstructions.length > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gap: "10px",
+            marginTop: "14px",
+            padding: "16px",
+            border: "1px solid rgba(220, 160, 70, 0.4)",
+            borderRadius: "8px",
+            background: "rgba(120, 75, 20, 0.12)"
+          }}
+        >
+          <span className={styles.eyebrow}>
+            INSTRUÇÕES OPERACIONAIS // DEFEITOS ATIVOS
+          </span>
+
+          {activeDrivingInstructions.map(item => (
+            <div
+              key={item.key}
+              style={{
+                padding: "12px",
+                borderRadius: "6px",
+                background: "rgba(0, 0, 0, 0.25)"
+              }}
+            >
+              <strong style={{ color: "#e7b66c" }}>
+                {item.title}
+              </strong>
+
+              <p
+                style={{
+                  margin: "8px 0 0",
+                  lineHeight: 1.6
+                }}
+              >
+                {item.description}
+              </p>
+
+              <span
+                style={{
+                  display: "block",
+                  marginTop: "8px",
+                  fontSize: "11px",
+                  color: "#c49b64"
+                }}
+              >
+                ROLAGEM MANUAL DO MESTRE — NÃO AUTOMATIZADA
+              </span>
+            </div>
+          ))}
         </div>
       )}
 
