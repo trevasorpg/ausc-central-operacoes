@@ -141,6 +141,7 @@ export default function VanAdminPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [reviewingRequest, setReviewingRequest] = useState<string | null>(null);
   const [active, setActive] = useState<TableId>("van_state");
 
   const [records, setRecords] = useState<Record<TableId, Row[]>>(
@@ -916,6 +917,89 @@ export default function VanAdminPage() {
     }
   }
 
+  // ANALISA UMA SOLICITAÇÃO DE MELHORIA.
+  async function reviewUpgradeRequest(
+    requestId: string,
+    action: "approve" | "reject"
+  ) {
+    const client = supabase;
+
+    if (!client) {
+      setNotice("CLIENTE SUPABASE INDISPONÍVEL.");
+      return;
+    }
+
+    if (reviewingRequest || saving) return;
+
+    const actionLabel =
+      action === "approve"
+        ? "APROVAR E INSTALAR"
+        : "REJEITAR";
+
+    const confirmed = window.confirm(
+      `DESEJA ${actionLabel} ESTA SOLICITAÇÃO?`
+    );
+
+    if (!confirmed) return;
+
+    const reviewNote =
+      window.prompt(
+        "OBSERVAÇÃO ADMINISTRATIVA (OPCIONAL):",
+        ""
+      ) ?? "";
+
+    setReviewingRequest(requestId);
+    setNotice("");
+
+    try {
+      const functionName =
+        action === "approve"
+          ? "admin_approve_van_upgrade_request"
+          : "admin_reject_van_upgrade_request";
+
+      const { data, error } = await client.rpc(functionName, {
+        p_request_id: requestId,
+        p_review_note: reviewNote.trim()
+      });
+
+      if (error) throw error;
+
+      await loadData();
+
+      const result = data as { message?: string } | null;
+
+      setNotice(
+        result?.message ??
+          (action === "approve"
+            ? "MELHORIA APROVADA E INSTALADA."
+            : "SOLICITAÇÃO REJEITADA.")
+      );
+    } catch (error) {
+      console.error("Erro ao analisar solicitação:", error);
+
+      const errorData = error as {
+        message?: string;
+        details?: string;
+        hint?: string;
+        code?: string;
+      };
+
+      setNotice(
+        [
+          "FALHA AO ANALISAR SOLICITAÇÃO:",
+          errorData.message ?? "ERRO DESCONHECIDO",
+          errorData.details,
+          errorData.hint,
+          errorData.code ? `CÓDIGO: ${errorData.code}` : ""
+        ]
+          .filter(Boolean)
+          .join(" | ")
+      );
+    } finally {
+      setReviewingRequest(null);
+    }
+  }
+
   const selectedTable = TABLES.find(
     (table) => table.id === active
   )!;
@@ -1609,73 +1693,355 @@ export default function VanAdminPage() {
         </div>
       )}
 
-      {active !== "van_state" && active !== "van_defects" && (
+      {active === "van_upgrade_requests" && (
         <div style={{ marginTop: 35 }}>
           <div className="eyebrow">
-            DATABASE MANAGEMENT
+            UPGRADE MANAGEMENT // ADMIN REVIEW
           </div>
 
-          <h2>{selectedTable.name}</h2>
+          <h2>SOLICITAÇÕES DE MELHORIAS</h2>
+
+          <p className="lead">
+            ANALISE, APROVE OU REJEITE AS MELHORIAS SOLICITADAS
+            PELOS OPERADORES.
+          </p>
+
+          <div className="admin-grid" style={{ marginBottom: 24 }}>
+            <article className="admin-card">
+              <div className="eyebrow">TOTAL DE SOLICITAÇÕES</div>
+              <strong>{records.van_upgrade_requests.length}</strong>
+              <p>REGISTROS</p>
+            </article>
+
+            <article className="admin-card">
+              <div className="eyebrow">PENDENTES</div>
+              <strong>
+                {
+                  records.van_upgrade_requests.filter(
+                    (request) => request.status === "pending"
+                  ).length
+                }
+              </strong>
+              <p>AGUARDANDO ANÁLISE</p>
+            </article>
+
+            <article className="admin-card">
+              <div className="eyebrow">APROVADAS</div>
+              <strong>
+                {
+                  records.van_upgrade_requests.filter(
+                    (request) => request.status === "approved"
+                  ).length
+                }
+              </strong>
+              <p>MELHORIAS APROVADAS</p>
+            </article>
+          </div>
 
           <button
             className="primary-action"
             onClick={() => void loadData()}
-            disabled={loading}
+            disabled={loading || !!reviewingRequest}
+            style={{ marginBottom: 20 }}
           >
-            {loading ? "CONSULTANDO..." : "ATUALIZAR DADOS"}
+            {loading ? "CONSULTANDO..." : "ATUALIZAR SOLICITAÇÕES"}
           </button>
 
-          {errors[active] && (
+          {errors.van_upgrade_requests && (
             <div className="admin-notice">
-              FALHA NA LEITURA: {errors[active]}
+              FALHA NA LEITURA: {errors.van_upgrade_requests}
             </div>
           )}
 
           {loading ? (
-            <p className="lead">
-              CONSULTANDO BANCO DE DADOS...
-            </p>
-          ) : records[active].length === 0 ? (
+            <p className="lead">CONSULTANDO SOLICITAÇÕES...</p>
+          ) : records.van_upgrade_requests.length === 0 ? (
             <div className="empty-state">
-              <p>NENHUM REGISTRO ENCONTRADO.</p>
+              <p>NENHUMA SOLICITAÇÃO ENCONTRADA.</p>
             </div>
           ) : (
             <div className="admin-grid">
-              {records[active].map((record, index) => (
-                <article
-                  className="admin-card"
-                  key={String(
-                    record.id ?? record.code ?? index
-                  )}
-                >
-                  <div className="eyebrow">
-                    REGISTRO {String(index + 1).padStart(2, "0")}
-                  </div>
+              {records.van_upgrade_requests.map((request, index) => {
+                const catalogEntry = records.van_upgrade_catalog.find(
+                  (item) => item.code === request.upgrade_code
+                );
 
-                  {Object.entries(record).map(([key, value]) => (
+                const status = String(request.status ?? "pending");
+
+                const statusLabel =
+                  status === "pending"
+                    ? "AGUARDANDO ANÁLISE"
+                    : status === "approved"
+                      ? "APROVADA"
+                      : status === "rejected"
+                        ? "REJEITADA"
+                        : status.toUpperCase();
+
+                const isPending = status === "pending";
+                const isProcessing =
+                  reviewingRequest === String(request.id);
+
+                const createdAt = request.created_at
+                  ? new Date(
+                      String(request.created_at)
+                    ).toLocaleString("pt-BR")
+                  : "—";
+
+                const reviewedAt = request.reviewed_at
+                  ? new Date(
+                      String(request.reviewed_at)
+                    ).toLocaleString("pt-BR")
+                  : "—";
+
+                const upgradeName =
+                  catalogEntry?.name ?? request.upgrade_code;
+
+                return (
+                  <article
+                    className="admin-card"
+                    key={String(request.id)}
+                    style={{
+                      border: isPending
+                        ? "1px solid rgba(229,199,123,0.65)"
+                        : "1px solid rgba(255,255,255,0.10)"
+                    }}
+                  >
+                    <div className="eyebrow">
+                      SOLICITAÇÃO {String(index + 1).padStart(2, "0")}
+                    </div>
+
                     <div
-                      key={key}
                       style={{
-                        padding: "8px 0",
-                        borderBottom:
-                          "1px solid rgba(255,255,255,0.08)"
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        margin: "12px 0"
                       }}
                     >
-                      <small style={{ color: "#a99b7b" }}>
-                        {key.replaceAll("_", " ").toUpperCase()}
-                      </small>
+                      <h2 style={{ margin: 0 }}>
+                        {String(upgradeName)}
+                      </h2>
 
-                      <p style={{ overflowWrap: "anywhere" }}>
-                        {readable(value)}
-                      </p>
+                      <span
+                        style={{
+                          padding: "6px 10px",
+                          border: isPending
+                            ? "1px solid #e5c77b"
+                            : status === "approved"
+                              ? "1px solid #70b98b"
+                              : "1px solid #b02c2c",
+                          color: isPending
+                            ? "#e5c77b"
+                            : status === "approved"
+                              ? "#70b98b"
+                              : "#ff7777",
+                          fontSize: 11,
+                          fontWeight: 700
+                        }}
+                      >
+                        {statusLabel}
+                      </span>
                     </div>
-                  ))}
-                </article>
-              ))}
+
+                    <div
+                      style={{
+                        borderTop: "1px solid rgba(255,255,255,0.08)"
+                      }}
+                    >
+                      {[
+                        ["CÓDIGO", request.upgrade_code],
+                        [
+                          "CUSTO EM SUCATAS",
+                          catalogEntry
+                            ? `${readable(catalogEntry.cost_scrap)} SUCATAS`
+                            : "NÃO ENCONTRADO NO CATÁLOGO"
+                        ],
+                        ["SOLICITANTE", request.requested_by],
+                        ["DATA DA SOLICITAÇÃO", createdAt],
+                        ["OBSERVAÇÃO DO OPERADOR", request.request_note],
+                        ["ANALISADO POR", request.reviewed_by],
+                        ["DATA DA ANÁLISE", reviewedAt],
+                        ["OBSERVAÇÃO ADMINISTRATIVA", request.review_note]
+                      ].map(([label, value]) => (
+                        <div
+                          key={String(label)}
+                          style={{
+                            padding: "10px 0",
+                            borderBottom:
+                              "1px solid rgba(255,255,255,0.06)"
+                          }}
+                        >
+                          <small style={{ color: "#a99b7b" }}>
+                            {label}
+                          </small>
+
+                          <p
+                            style={{
+                              marginTop: 5,
+                              overflowWrap: "anywhere",
+                              lineHeight: 1.5
+                            }}
+                          >
+                            {readable(value)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {isPending && (
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 10,
+                          flexWrap: "wrap",
+                          marginTop: 18
+                        }}
+                      >
+                        <button
+                          className="primary-action"
+                          disabled={
+                            !!reviewingRequest ||
+                            saving ||
+                            !catalogEntry
+                          }
+                          onClick={() =>
+                            void reviewUpgradeRequest(
+                              String(request.id),
+                              "approve"
+                            )
+                          }
+                          style={{
+                            flex: "1 1 150px",
+                            opacity:
+                              reviewingRequest || saving || !catalogEntry
+                                ? 0.5
+                                : 1
+                          }}
+                        >
+                          {isProcessing
+                            ? "PROCESSANDO..."
+                            : "APROVAR E INSTALAR"}
+                        </button>
+
+                        <button
+                          className="primary-action"
+                          disabled={!!reviewingRequest || saving}
+                          onClick={() =>
+                            void reviewUpgradeRequest(
+                              String(request.id),
+                              "reject"
+                            )
+                          }
+                          style={{
+                            flex: "1 1 120px",
+                            background: "rgba(176,44,44,0.15)",
+                            border: "1px solid #b02c2c",
+                            opacity:
+                              reviewingRequest || saving ? 0.5 : 1
+                          }}
+                        >
+                          REJEITAR
+                        </button>
+                      </div>
+                    )}
+
+                    {!isPending && (
+                      <div
+                        style={{
+                          marginTop: 16,
+                          padding: 12,
+                          borderLeft:
+                            status === "approved"
+                              ? "3px solid #70b98b"
+                              : "3px solid #b02c2c",
+                          background: "rgba(255,255,255,0.03)"
+                        }}
+                      >
+                        <small>
+                          ESTA SOLICITAÇÃO JÁ FOI ANALISADA.
+                          NÃO É POSSÍVEL ALTERAR SUA DECISÃO POR ESTA INTERFACE.
+                        </small>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>
       )}
+
+      {active !== "van_state" &&
+        active !== "van_defects" &&
+        active !== "van_upgrade_requests" && (
+          <div style={{ marginTop: 35 }}>
+            <div className="eyebrow">
+              DATABASE MANAGEMENT
+            </div>
+
+            <h2>{selectedTable.name}</h2>
+
+            <button
+              className="primary-action"
+              onClick={() => void loadData()}
+              disabled={loading}
+            >
+              {loading ? "CONSULTANDO..." : "ATUALIZAR DADOS"}
+            </button>
+
+            {errors[active] && (
+              <div className="admin-notice">
+                FALHA NA LEITURA: {errors[active]}
+              </div>
+            )}
+
+            {loading ? (
+              <p className="lead">
+                CONSULTANDO BANCO DE DADOS...
+              </p>
+            ) : records[active].length === 0 ? (
+              <div className="empty-state">
+                <p>NENHUM REGISTRO ENCONTRADO.</p>
+              </div>
+            ) : (
+              <div className="admin-grid">
+                {records[active].map((record, index) => (
+                  <article
+                    className="admin-card"
+                    key={String(
+                      record.id ?? record.code ?? index
+                    )}
+                  >
+                    <div className="eyebrow">
+                      REGISTRO {String(index + 1).padStart(2, "0")}
+                    </div>
+
+                    {Object.entries(record).map(([key, value]) => (
+                      <div
+                        key={key}
+                        style={{
+                          padding: "8px 0",
+                          borderBottom:
+                            "1px solid rgba(255,255,255,0.08)"
+                        }}
+                      >
+                        <small style={{ color: "#a99b7b" }}>
+                          {key.replaceAll("_", " ").toUpperCase()}
+                        </small>
+
+                        <p style={{ overflowWrap: "anywhere" }}>
+                          {readable(value)}
+                        </p>
+                      </div>
+                    ))}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
     </section>
   );
 }
