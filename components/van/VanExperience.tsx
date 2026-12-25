@@ -1,10 +1,16 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { VanControls, type VanTableKey } from "@/components/van/VanControls";
-import { VanStage, type VanView, type VanZone } from "@/components/van/VanStage";
+import {
+  VanStage,
+  type VanView,
+  type VanZone,
+  type SuspensionRollResult
+} from "@/components/van/VanStage";
 import styles from "@/app/van/van.module.css";
 
 export type VanRow = Record<string, unknown>;
@@ -80,13 +86,15 @@ export function VanExperience() {
   const [zone, setZone] = useState<VanZone | null>(null);
   const [notice, setNotice] = useState("");
 
+  const [suspensionRolling, setSuspensionRolling] = useState(false);
+  const [suspensionResult, setSuspensionResult] =
+    useState<SuspensionRollResult | null>(null);
+
   const activeRef = useRef(true);
   const refreshTimerRef = useRef<number | null>(null);
   const requestRef = useRef(0);
 
   const loadData = useCallback(async (background = false) => {
-    // Captura o cliente em uma constante local.
-    // Todas as consultas abaixo utilizam exclusivamente essa referência.
     const client = supabase;
 
     if (client === null) {
@@ -182,10 +190,67 @@ export function VanExperience() {
     }
   }, []);
 
+  const rollSuspensionDamage = useCallback(async () => {
+    if (role !== "admin") {
+      setNotice("APENAS O MESTRE PODE REALIZAR ESTA ROLAGEM.");
+      return;
+    }
+
+    const client = supabase;
+
+    if (client === null) {
+      setNotice("ERRO: CLIENTE SUPABASE INDISPONÍVEL.");
+      return;
+    }
+
+    if (suspensionRolling) {
+      return;
+    }
+
+    setSuspensionRolling(true);
+    setSuspensionResult(null);
+    setNotice("");
+
+    try {
+      const { data: result, error } = await client.rpc(
+        "roll_van_suspension_damage"
+      );
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const payload = result as unknown as SuspensionRollResult;
+
+      if (
+        !payload ||
+        !Array.isArray(payload.rolls) ||
+        payload.rolls.length !== 2
+      ) {
+        throw new Error(
+          "O banco retornou um resultado de rolagem inválido."
+        );
+      }
+
+      setSuspensionResult(payload);
+
+      setNotice(
+        "ROLAGEM REGISTRADA NO HISTÓRICO DA VAN."
+      );
+
+      await loadData(true);
+    } catch (error: unknown) {
+      setNotice(
+        `FALHA NA ROLAGEM: ${getErrorMessage(error)}`
+      );
+    } finally {
+      setSuspensionRolling(false);
+    }
+  }, [role, suspensionRolling, loadData]);
+
   useEffect(() => {
     activeRef.current = true;
 
-    // Captura e valida o cliente antes de configurar autenticação.
     const client = supabase;
 
     if (client === null) {
@@ -402,6 +467,10 @@ export function VanExperience() {
           zone={zone}
           setZone={selectZone}
           loading={loading}
+          canRollSuspension={role === "admin"}
+          suspensionRolling={suspensionRolling}
+          suspensionResult={suspensionResult}
+          onSuspensionRoll={rollSuspensionDamage}
         />
 
         <VanControls
