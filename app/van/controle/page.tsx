@@ -158,6 +158,10 @@ export default function VanAdminPage() {
   const stateRecord = records.van_state[0];
   const isDestroyed = stateRecord?.destroyed === true;
 
+  const activeDefectCount = records.van_defects.filter(
+    (record) => numberValue(record.quantity) > 0
+  ).length;
+
   const loadData = useCallback(async () => {
     const client = supabase;
 
@@ -796,9 +800,17 @@ export default function VanAdminPage() {
           >
             <h2>{table.name}</h2>
 
-            <strong>{records[table.id].length}</strong>
+            <strong>
+              {table.id === "van_defects"
+                ? `${activeDefectCount}/8`
+                : records[table.id].length}
+            </strong>
 
-            <p>REGISTROS CADASTRADOS</p>
+            <p>
+              {table.id === "van_defects"
+                ? "DEFEITOS ATIVOS"
+                : "REGISTROS CADASTRADOS"}
+            </p>
           </button>
         ))}
       </div>
@@ -1107,7 +1119,240 @@ export default function VanAdminPage() {
         </div>
       )}
 
-      {active !== "van_state" && (
+      {active === "van_defects" && (
+        <div style={{ marginTop: 35 }}>
+          <div className="eyebrow">
+            VEHICLE DAMAGE // DEFECT MONITORING
+          </div>
+
+          <h2>CONTROLE DE DEFEITOS</h2>
+
+          <p className="lead">
+            REGISTRO DOS OITO DEFEITOS POSSÍVEIS DA UNIDADE.
+            OS ESTADOS SÃO CONSULTADOS NO BANCO DE DADOS.
+          </p>
+
+          <div className="admin-grid" style={{ marginBottom: 24 }}>
+            <article className="admin-card">
+              <div className="eyebrow">DEFEITOS POSSÍVEIS</div>
+              <strong>08</strong>
+              <p>TIPOS DE DEFEITO</p>
+            </article>
+
+            <article className="admin-card">
+              <div className="eyebrow">DEFEITOS ATIVOS</div>
+              <strong>{activeDefectCount}</strong>
+              <p>REGISTROS COM OCORRÊNCIAS</p>
+            </article>
+
+            <article className="admin-card">
+              <div className="eyebrow">DEFEITOS NÃO OCORRIDOS</div>
+              <strong>{8 - activeDefectCount}</strong>
+              <p>AINDA NÃO REGISTRADOS</p>
+            </article>
+          </div>
+
+          {isDestroyed && (
+            <div
+              className="admin-notice"
+              style={{
+                border: "1px solid #b02c2c",
+                marginBottom: 20
+              }}
+            >
+              ESTA VAN FOI DESTRUÍDA. A LISTA ABAIXO REPRESENTA
+              OS DEFEITOS REGISTRADOS NA UNIDADE DESTRUÍDA.
+            </div>
+          )}
+
+          {errors.van_defects && (
+            <div className="admin-notice">
+              FALHA NA LEITURA DOS DEFEITOS: {errors.van_defects}
+            </div>
+          )}
+
+          <button
+            className="primary-action"
+            onClick={() => void loadData()}
+            disabled={loading}
+            style={{ marginBottom: 20 }}
+          >
+            {loading ? "CONSULTANDO..." : "ATUALIZAR DEFEITOS"}
+          </button>
+
+          {loading ? (
+            <p className="lead">CONSULTANDO DEFEITOS...</p>
+          ) : (
+            <div className="admin-grid">
+              {DEFECTS.map((defect, index) => {
+                const record = records.van_defects.find(
+                  (item) => item.defect_code === defect.code
+                );
+
+                const quantity = record
+                  ? Math.max(0, numberValue(record.quantity))
+                  : 0;
+
+                const isActive = quantity > 0;
+
+                const maximum = defect.max;
+                const reachedLimit = quantity >= maximum;
+
+                return (
+                  <article
+                    className="admin-card"
+                    key={defect.code}
+                    style={{
+                      border: isActive
+                        ? "1px solid rgba(176,44,44,0.8)"
+                        : "1px solid rgba(255,255,255,0.10)",
+                      opacity: isActive ? 1 : 0.78
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 12,
+                        flexWrap: "wrap",
+                        marginBottom: 14
+                      }}
+                    >
+                      <div className="eyebrow">
+                        DEFEITO {String(index + 1).padStart(2, "0")}
+                      </div>
+
+                      <span
+                        style={{
+                          display: "inline-block",
+                          padding: "5px 9px",
+                          borderRadius: 3,
+                          border: isActive
+                            ? "1px solid #b02c2c"
+                            : "1px solid rgba(255,255,255,0.22)",
+                          color: isActive ? "#ff7777" : "#aaa",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          letterSpacing: 1
+                        }}
+                      >
+                        {isActive ? "ATIVO" : "NÃO OCORRIDO"}
+                      </span>
+                    </div>
+
+                    <h2 style={{ marginBottom: 12 }}>
+                      {defect.name}
+                    </h2>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        padding: "12px 0",
+                        borderTop: "1px solid rgba(255,255,255,0.08)",
+                        borderBottom: "1px solid rgba(255,255,255,0.08)"
+                      }}
+                    >
+                      <div>
+                        <small style={{ color: "#a99b7b" }}>
+                          OCORRÊNCIAS
+                        </small>
+
+                        <p style={{ marginTop: 5, fontWeight: 700 }}>
+                          {quantity} / {maximum}
+                        </p>
+                      </div>
+
+                      <div style={{ textAlign: "right" }}>
+                        <small style={{ color: "#a99b7b" }}>
+                          SITUAÇÃO
+                        </small>
+
+                        <p
+                          style={{
+                            marginTop: 5,
+                            fontWeight: 700,
+                            color: !isActive
+                              ? "#aaa"
+                              : reachedLimit
+                                ? "#ff7777"
+                                : "#e5c77b"
+                          }}
+                        >
+                          {!isActive
+                            ? "INEXISTENTE"
+                            : reachedLimit
+                              ? "LIMITE ATINGIDO"
+                              : "EM ANDAMENTO"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 14 }}>
+                      <small style={{ color: "#a99b7b" }}>
+                        DESCRIÇÃO E EFEITOS
+                      </small>
+
+                      <p
+                        style={{
+                          marginTop: 8,
+                          lineHeight: 1.6,
+                          overflowWrap: "anywhere"
+                        }}
+                      >
+                        {defect.description}
+                      </p>
+                    </div>
+
+                    {defect.code === "tanque_furado" && (
+                      <div
+                        style={{
+                          marginTop: 14,
+                          padding: 10,
+                          borderLeft: "3px solid #b02c2c",
+                          background: "rgba(176,44,44,0.08)"
+                        }}
+                      >
+                        <small>
+                          ATENÇÃO: A QUARTA OCORRÊNCIA PROVOCA A
+                          EXPLOSÃO COMPLETA DA VAN.
+                        </small>
+                      </div>
+                    )}
+
+                    {defect.code === "perda_total" && isActive && (
+                      <div
+                        style={{
+                          marginTop: 14,
+                          padding: 10,
+                          borderLeft: "3px solid #b02c2c",
+                          background: "rgba(176,44,44,0.08)"
+                        }}
+                      >
+                        <small>
+                          A VAN FICA INOPERANTE ATÉ O REPARO
+                          ESPECIAL.
+                        </small>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="admin-notice" style={{ marginTop: 24 }}>
+            ESTA ÁREA É DE CONSULTA. OS DEFEITOS SÃO REGISTRADOS
+            AUTOMATICAMENTE PELA MECÂNICA DE DANO MASSIVO.
+            EFEITOS QUE DEPENDEM DE TESTES OU DECISÕES DO MESTRE
+            NÃO SÃO EXECUTADOS AUTOMATICAMENTE PELO APLICATIVO.
+          </div>
+        </div>
+      )}
+
+      {active !== "van_state" && active !== "van_defects" && (
         <div style={{ marginTop: 35 }}>
           <div className="eyebrow">
             DATABASE MANAGEMENT
