@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -1785,32 +1784,19 @@ export default function VanAdminPage() {
                   ? new Date(
                       String(request.created_at)
                     ).toLocaleString("pt-BR")
-                  : "—";
-
-                const reviewedAt = request.reviewed_at
-                  ? new Date(
-                      String(request.reviewed_at)
-                    ).toLocaleString("pt-BR")
-                  : "—";
+                  : "DATA NÃO DISPONÍVEL";
 
                 const upgradeName =
-                  catalogEntry?.name ?? request.upgrade_code;
+                  catalogEntry?.name ?? "MELHORIA NÃO IDENTIFICADA";
 
-                const requestDetails: [string, unknown][] = [
-                  ["CÓDIGO", request.upgrade_code],
-                  [
-                    "CUSTO EM SUCATAS",
-                    catalogEntry
-                      ? `${readable(catalogEntry.cost_scrap)} SUCATAS`
-                      : "NÃO ENCONTRADO NO CATÁLOGO"
-                  ],
-                  ["SOLICITANTE", request.requested_by],
-                  ["DATA DA SOLICITAÇÃO", createdAt],
-                  ["OBSERVAÇÃO DO OPERADOR", request.request_note],
-                  ["ANALISADO POR", request.reviewed_by],
-                  ["DATA DA ANÁLISE", reviewedAt],
-                  ["OBSERVAÇÃO ADMINISTRATIVA", request.review_note]
-                ];
+                const costLabel = catalogEntry
+                  ? `${readable(catalogEntry.cost_scrap)} SUCATAS`
+                  : "CUSTO NÃO DISPONÍVEL";
+
+                const requestNote =
+                  typeof request.request_note === "string"
+                    ? request.request_note.trim()
+                    : "";
 
                 return (
                   <article
@@ -1819,26 +1805,22 @@ export default function VanAdminPage() {
                     style={{
                       border: isPending
                         ? "1px solid rgba(229,199,123,0.65)"
-                        : "1px solid rgba(255,255,255,0.10)"
+                        : "1px solid rgba(255,255,255,0.10)",
+                      padding: 22
                     }}
                   >
-                    <div className="eyebrow">
-                      SOLICITAÇÃO {String(index + 1).padStart(2, "0")}
-                    </div>
-
                     <div
                       style={{
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
                         gap: 10,
-                        flexWrap: "wrap",
-                        margin: "12px 0"
+                        flexWrap: "wrap"
                       }}
                     >
-                      <h2 style={{ margin: 0 }}>
-                        {String(upgradeName)}
-                      </h2>
+                      <div className="eyebrow">
+                        SOLICITAÇÃO {String(index + 1).padStart(2, "0")}
+                      </div>
 
                       <span
                         style={{
@@ -1854,43 +1836,109 @@ export default function VanAdminPage() {
                               ? "#70b98b"
                               : "#ff7777",
                           fontSize: 11,
-                          fontWeight: 700
+                          fontWeight: 700,
+                          letterSpacing: 0.8
                         }}
                       >
                         {statusLabel}
                       </span>
                     </div>
 
-                    <div
+                    <h2
                       style={{
-                        borderTop: "1px solid rgba(255,255,255,0.08)"
+                        margin: "18px 0",
+                        fontSize: 23,
+                        lineHeight: 1.25
                       }}
                     >
-                      {requestDetails.map(([label, value]) => (
-                        <div
-                          key={label}
+                      {String(upgradeName)}
+                    </h2>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(130px, 1fr))",
+                        gap: 12,
+                        marginTop: 18,
+                        padding: "16px 0",
+                        borderTop: "1px solid rgba(255,255,255,0.10)",
+                        borderBottom: "1px solid rgba(255,255,255,0.10)"
+                      }}
+                    >
+                      <div>
+                        <small
                           style={{
-                            padding: "10px 0",
-                            borderBottom:
-                              "1px solid rgba(255,255,255,0.06)"
+                            color: "#a99b7b",
+                            letterSpacing: 0.8
                           }}
                         >
-                          <small style={{ color: "#a99b7b" }}>
-                            {label}
-                          </small>
+                          CUSTO
+                        </small>
 
-                          <p
-                            style={{
-                              marginTop: 5,
-                              overflowWrap: "anywhere",
-                              lineHeight: 1.5
-                            }}
-                          >
-                            {readable(value)}
-                          </p>
-                        </div>
-                      ))}
+                        <p
+                          style={{
+                            marginTop: 7,
+                            fontWeight: 700,
+                            fontSize: 16
+                          }}
+                        >
+                          {costLabel}
+                        </p>
+                      </div>
+
+                      <div>
+                        <small
+                          style={{
+                            color: "#a99b7b",
+                            letterSpacing: 0.8
+                          }}
+                        >
+                          SOLICITADA EM
+                        </small>
+
+                        <p
+                          style={{
+                            marginTop: 7,
+                            fontWeight: 700,
+                            fontSize: 14,
+                            lineHeight: 1.5
+                          }}
+                        >
+                          {createdAt}
+                        </p>
+                      </div>
                     </div>
+
+                    {requestNote && (
+                      <div
+                        style={{
+                          marginTop: 16,
+                          padding: 14,
+                          borderLeft: "3px solid #a99b7b",
+                          background: "rgba(255,255,255,0.035)"
+                        }}
+                      >
+                        <small
+                          style={{
+                            color: "#a99b7b",
+                            letterSpacing: 0.8
+                          }}
+                        >
+                          OBSERVAÇÃO DO OPERADOR
+                        </small>
+
+                        <p
+                          style={{
+                            marginTop: 8,
+                            lineHeight: 1.6,
+                            overflowWrap: "anywhere"
+                          }}
+                        >
+                          {requestNote}
+                        </p>
+                      </div>
+                    )}
 
                     {isPending && (
                       <div
@@ -1898,7 +1946,9 @@ export default function VanAdminPage() {
                           display: "flex",
                           gap: 10,
                           flexWrap: "wrap",
-                          marginTop: 18
+                          marginTop: 20,
+                          paddingTop: 16,
+                          borderTop: "1px solid rgba(255,255,255,0.08)"
                         }}
                       >
                         <button
@@ -1915,7 +1965,7 @@ export default function VanAdminPage() {
                             )
                           }
                           style={{
-                            flex: "1 1 150px",
+                            flex: "1 1 170px",
                             opacity:
                               reviewingRequest || saving || !catalogEntry
                                 ? 0.5
@@ -1952,7 +2002,7 @@ export default function VanAdminPage() {
                     {!isPending && (
                       <div
                         style={{
-                          marginTop: 16,
+                          marginTop: 18,
                           padding: 12,
                           borderLeft:
                             status === "approved"
