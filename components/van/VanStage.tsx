@@ -46,6 +46,16 @@ export type SuspensionRollResult = {
   hp_after: number;
 };
 
+type DrivingInstruction = {
+  title: string;
+  description: string;
+  action: "suspension" | "manual";
+};
+
+type ActiveDrivingInstruction = DrivingInstruction & {
+  key: string;
+};
+
 const perspectives: {
   id: ExteriorPerspective;
   label: string;
@@ -181,7 +191,9 @@ function normalizeDefect(value: unknown): string {
     .trim();
 }
 
-function getDrivingInstruction(row: VanRow) {
+function getDrivingInstruction(
+  row: VanRow
+): DrivingInstruction | null {
   const code = normalizeDefect(row.defect_code);
   const name = normalizeDefect(row.defect_name);
 
@@ -200,7 +212,7 @@ function getDrivingInstruction(row: VanRow) {
       title: "SUSPENSÃO DANIFICADA",
       description:
         "Ao atravessar terreno difícil, o mestre deve rolar 2d6 de dano por rodada.",
-      action: "suspension" as const
+      action: "suspension"
     };
   }
 
@@ -213,7 +225,7 @@ function getDrivingInstruction(row: VanRow) {
       title: "MOTOR SUPERAQUECIDO",
       description:
         "Quando a Van percorrer pelo menos metade do deslocamento na rodada, o mestre deve rolar manualmente 1d6. Resultado ímpar causa Perda Total.",
-      action: "manual" as const
+      action: "manual"
     };
   }
 
@@ -251,21 +263,21 @@ export function VanStage({
     item => item.id === zone
   );
 
-  const activeDrivingInstructions = defects
-    .map((row, index) => ({
-      ...getDrivingInstruction(row),
-      key: `${String(row.defect_code ?? "defect")}-${index}`
-    }))
-    .filter(
-      (
-        item
-      ): item is {
-        title: string;
-        description: string;
-        action: "suspension" | "manual";
-        key: string;
-      } => Boolean(item.title && item.description)
-    );
+  const activeDrivingInstructions: ActiveDrivingInstruction[] =
+    defects.flatMap((row, index) => {
+      const instruction = getDrivingInstruction(row);
+
+      if (!instruction) {
+        return [];
+      }
+
+      return [
+        {
+          ...instruction,
+          key: `${String(row.defect_code ?? "defect")}-${index}`
+        }
+      ];
+    });
 
   function movePerspective(direction: -1 | 1) {
     setPerspectiveIndex(index =>
