@@ -1,4 +1,3 @@
-
 "use client";
 
 import Image from "next/image";
@@ -13,7 +12,8 @@ import {
   UserRound,
   Dices,
   Shield,
-  Heart
+  Heart,
+  AlertTriangle
 } from "lucide-react";
 
 import type { VanRow } from "@/components/van/VanExperience";
@@ -46,10 +46,17 @@ export type SuspensionRollResult = {
   hp_after: number;
 };
 
+export type OverheatedEngineRollResult = {
+  roll: number;
+  outcome: "stable" | "total_loss";
+  total_loss_created: boolean;
+  message: string;
+};
+
 type DrivingInstruction = {
   title: string;
   description: string;
-  action: "suspension" | "manual";
+  action: "suspension" | "overheated_engine";
 };
 
 type ActiveDrivingInstruction = DrivingInstruction & {
@@ -224,8 +231,8 @@ function getDrivingInstruction(
     return {
       title: "MOTOR SUPERAQUECIDO",
       description:
-        "Quando a Van percorrer pelo menos metade do deslocamento na rodada, o mestre deve rolar manualmente 1d6. Resultado ímpar causa Perda Total.",
-      action: "manual"
+        "Quando a Van percorrer pelo menos metade do deslocamento na rodada, o mestre deve rolar 1d6. Resultado ímpar causa Perda Total; resultado par não causa consequência adicional.",
+      action: "overheated_engine"
     };
   }
 
@@ -242,7 +249,11 @@ export function VanStage({
   canRollSuspension,
   suspensionRolling,
   suspensionResult,
-  onSuspensionRoll
+  onSuspensionRoll,
+  canRollOverheatedEngine,
+  overheatedEngineRolling,
+  overheatedEngineResult,
+  onOverheatedEngineRoll
 }: {
   view: VanView;
   setView: (view: VanView) => void;
@@ -254,6 +265,10 @@ export function VanStage({
   suspensionRolling: boolean;
   suspensionResult: SuspensionRollResult | null;
   onSuspensionRoll: () => Promise<void>;
+  canRollOverheatedEngine: boolean;
+  overheatedEngineRolling: boolean;
+  overheatedEngineResult: OverheatedEngineRollResult | null;
+  onOverheatedEngineRoll: () => Promise<void>;
 }) {
   const [perspectiveIndex, setPerspectiveIndex] = useState(0);
 
@@ -724,17 +739,213 @@ export function VanStage({
                 </div>
               )}
 
-              {item.action === "manual" && (
-                <span
+              {item.action === "overheated_engine" && (
+                <div
                   style={{
-                    display: "block",
-                    marginTop: "8px",
-                    fontSize: "11px",
-                    color: "#c49b64"
+                    display: "grid",
+                    gap: "10px",
+                    marginTop: "12px"
                   }}
                 >
-                  ROLAGEM MANUAL DO MESTRE — NÃO AUTOMATIZADA
-                </span>
+                  <button
+                    type="button"
+                    onClick={onOverheatedEngineRoll}
+                    disabled={
+                      overheatedEngineRolling ||
+                      loading ||
+                      !canRollOverheatedEngine
+                    }
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      width: "100%",
+                      padding: "12px",
+                      border: "1px solid rgba(231, 182, 108, 0.65)",
+                      borderRadius: "5px",
+                      background:
+                        overheatedEngineRolling ||
+                        !canRollOverheatedEngine
+                          ? "rgba(100, 100, 100, 0.15)"
+                          : "rgba(160, 100, 30, 0.25)",
+                      color: "#f0c987",
+                      fontWeight: 800,
+                      letterSpacing: "1px",
+                      cursor:
+                        overheatedEngineRolling ||
+                        loading ||
+                        !canRollOverheatedEngine
+                          ? "not-allowed"
+                          : "pointer",
+                      opacity:
+                        overheatedEngineRolling ||
+                        loading ||
+                        !canRollOverheatedEngine
+                          ? 0.6
+                          : 1
+                    }}
+                  >
+                    <Dices size={17} />
+
+                    {overheatedEngineRolling
+                      ? "ROLANDO 1d6..."
+                      : !canRollOverheatedEngine
+                        ? "ROLAGEM RESTRITA AO MESTRE"
+                        : "ROLAR 1d6"}
+                  </button>
+
+                  {overheatedEngineResult && (
+                    <div
+                      aria-live="polite"
+                      style={{
+                        display: "grid",
+                        gap: "12px",
+                        padding: "14px",
+                        border: overheatedEngineResult.outcome === "total_loss"
+                          ? "1px solid rgba(210, 75, 65, 0.65)"
+                          : "1px solid rgba(120, 180, 120, 0.4)",
+                        borderRadius: "5px",
+                        background: overheatedEngineResult.outcome === "total_loss"
+                          ? "rgba(130, 35, 30, 0.18)"
+                          : "rgba(40, 100, 50, 0.12)"
+                      }}
+                    >
+                      <strong
+                        style={{
+                          color: overheatedEngineResult.outcome === "total_loss"
+                            ? "#e58b75"
+                            : "#9fc89f",
+                          letterSpacing: "1px",
+                          textAlign: "center"
+                        }}
+                      >
+                        RESULTADO DA ROLAGEM
+                      </strong>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          placeItems: "center",
+                          gap: "5px"
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            color: "#aaa"
+                          }}
+                        >
+                          DADO D6
+                        </span>
+
+                        <div
+                          style={{
+                            display: "grid",
+                            placeItems: "center",
+                            width: "66px",
+                            height: "66px",
+                            border: "1px solid rgba(231, 182, 108, 0.55)",
+                            borderRadius: "8px",
+                            background: "rgba(160, 100, 30, 0.2)"
+                          }}
+                        >
+                          <strong style={{ fontSize: "32px" }}>
+                            {overheatedEngineResult.roll}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                          textAlign: "center"
+                        }}
+                      >
+                        {overheatedEngineResult.outcome === "total_loss" ? (
+                          <>
+                            <AlertTriangle
+                              size={19}
+                              color="#e58b75"
+                            />
+                            <strong
+                              style={{
+                                color: "#e58b75",
+                                letterSpacing: "1px"
+                              }}
+                            >
+                              PERDA TOTAL
+                            </strong>
+                          </>
+                        ) : (
+                          <>
+                            <Shield
+                              size={19}
+                              color="#9fc89f"
+                            />
+                            <strong
+                              style={{
+                                color: "#9fc89f",
+                                letterSpacing: "1px"
+                              }}
+                            >
+                              MOTOR ESTÁVEL
+                            </strong>
+                          </>
+                        )}
+                      </div>
+
+                      <p
+                        style={{
+                          margin: 0,
+                          lineHeight: 1.5,
+                          textAlign: "center",
+                          fontSize: "13px"
+                        }}
+                      >
+                        {overheatedEngineResult.message}
+                      </p>
+
+                      {overheatedEngineResult.outcome === "total_loss" && (
+                        <div
+                          style={{
+                            padding: "10px",
+                            borderRadius: "5px",
+                            background: "rgba(130, 35, 30, 0.2)",
+                            color: "#e9a49a",
+                            fontSize: "12px",
+                            lineHeight: 1.5,
+                            textAlign: "center"
+                          }}
+                        >
+                          A Van está inoperante. Novas viagens ficam
+                          bloqueadas até a realização do reparo especial.
+                        </div>
+                      )}
+
+                      <span
+                        style={{
+                          fontSize: "10px",
+                          color: "#91bd91",
+                          textAlign: "center"
+                        }}
+                      >
+                        <Shield
+                          size={11}
+                          style={{
+                            display: "inline",
+                            verticalAlign: "middle",
+                            marginRight: "4px"
+                          }}
+                        />
+                        ROLAGEM REGISTRADA NO HISTÓRICO
+                      </span>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           ))}
