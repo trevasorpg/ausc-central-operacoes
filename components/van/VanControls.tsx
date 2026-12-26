@@ -1,8 +1,42 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Activity,
+  AlertTriangle,
+  Boxes,
+  Check,
+  CheckCircle2,
+  Fuel,
+  Lock,
+  Shield,
+  Utensils,
+  Wrench,
+  Send,
+  Clock3,
+  Package,
+  Droplets,
+  Gauge,
+  CalendarDays,
+  Crosshair,
+  Flame,
+  Snowflake,
+  Truck,
+  Target,
+  Swords
+} from "lucide-react";
+
+import type { VanData, VanRow } from "@/components/van/VanExperience";
+import type { VanZone } from "@/components/van/VanStage";
+
 import { supabase } from "@/lib/supabase";
+import styles from "@/app/van/van.module.css";
+
+/* -------------------------------------------------------------------------- */
+/* TIPOS                                                                       */
+/* -------------------------------------------------------------------------- */
 
 export type VanTableKey =
   | "van_state"
@@ -14,9 +48,6 @@ export type VanTableKey =
   | "van_food"
   | "van_repairs"
   | "van_events";
-
-type VanRow = Record<string, unknown>;
-type VanData = Record<VanTableKey, VanRow[]>;
 
 type StateSummary = {
   hp: number | null;
@@ -33,187 +64,1388 @@ type StateSummary = {
   storageCapacity: number | null;
 };
 
-type Props = {
-  data: VanData;
-  errors: Partial<Record<VanTableKey, string>>;
-  role: string | null;
-  loading: boolean;
-  selectedZone: string | null;
-  notice: string;
-  setNotice: (message: string) => void;
-  stateSummary: StateSummary;
+type Upgrade = VanRow & {
+  code?: string;
+  name?: string;
+  category?: string;
+  cost_scrap?: number;
+  description?: string;
+  mechanical_effect?: string;
+  requirements?: string;
+  max_acquisitions?: number;
+  counts_toward_limit?: boolean;
+  is_preinstalled?: boolean;
 };
 
-const MAIN_WEAPONS = [
-  "weapon_metralhadora",
-  "weapon_m134",
-  "weapon_missile_launcher",
-  "weapon_flamethrower",
-  "weapon_snowplow"
-];
+type InstalledUpgrade = VanRow & {
+  id?: string;
+  upgrade_code?: string;
+  quantity?: number;
+};
 
-const SPIKED_ARMOR = "weapon_spiked_armor";
-const ARMED_CODE = "armed";
+type UpgradeRequest = VanRow & {
+  id?: string;
+  upgrade_code?: string;
+  status?: string;
+  request_note?: string;
+  created_at?: string;
+};
 
-const WEAPON_DETAILS: Record<string, {
+type Defect = VanRow & {
+  id?: string;
+  defect_code?: string;
+  defect_name?: string;
+  quantity?: number;
+  max_quantity?: number;
+  description?: string;
+};
+
+type InventoryItem = VanRow & {
+  id?: string;
+  name?: string;
+  item_type?: string;
+  storage_area?: string;
+  spaces?: number;
+  category?: string;
+  description?: string;
+  quantity?: number;
+};
+
+type FoodStock = VanRow & {
+  nutritive?: number;
+  energetic?: number;
+  quick_meal?: number;
+  water?: number;
+  food_capacity?: number;
+  water_capacity?: number;
+};
+
+type Repair = VanRow & {
+  id?: string;
+  repair_type?: string;
+  hp_amount?: number;
+  scrap_cost?: number;
+  status?: string;
+  request_note?: string;
+  review_note?: string;
+  created_at?: string;
+  reviewed_at?: string;
+};
+
+type VanEvent = VanRow & {
+  event_type?: string;
+  description?: string;
+  created_at?: string;
+};
+
+/* -------------------------------------------------------------------------- */
+/* CATÁLOGO DE ARMAMENTOS                                                      */
+/* -------------------------------------------------------------------------- */
+
+type WeaponInfo = {
+  name: string;
   damage: string;
   critical: string;
   range: string;
   damageType: string;
   ammunition: string;
   description: string;
-}> = {
+  main: boolean;
+};
+
+const WEAPONS: Record<string, WeaponInfo> = {
   weapon_metralhadora: {
+    name: "Metralhadora",
     damage: "2d12",
     critical: "19/x3",
     range: "Médio",
     damageType: "Balístico",
     ammunition: "Balas longas",
     description:
-      "Uma arma de fogo pesada e ultrajante é alvejado por uma dessas enquanto faz uma curva aberta. Ela ignora 20 de redução de dano balístico do alvo alvejado."
+      "Uma arma de fogo pesada. Ela ignora 20 de redução de dano balístico do alvo alvejado.",
+    main: true
   },
+
   weapon_m134: {
+    name: "M134 Minigun",
     damage: "3d12",
     critical: "19/x3",
     range: "Médio",
     damageType: "Balístico",
     ammunition: "Balas longas",
     description:
-      "Uma super metralhadora de alta qualidade e extremamente forte para obliterar simples veículos. Podendo ser colocada em todos os lados sem problemas do veículo, porém, por causa de seu grande peso e cadência de ataque o piloto sofre -1d em AGI todas as vezes que desferir um ataque enquanto estiver pilotando, menos para veículos enormes e colossais. Sempre que um resultado de 12 aparecer em um dado de dano ao utilizar a M134 Minigun, adicione +1d adicional de dano."
+      "Uma supermetralhadora de alta qualidade, extremamente forte para obliterar veículos. Pode ser colocada em todos os lados do veículo. Por causa de seu grande peso e cadência de ataque, o piloto sofre -1d em AGI todas as vezes que desferir um ataque enquanto estiver pilotando, exceto em veículos enormes e colossais. Sempre que um resultado 12 aparecer em um dado de dano, adicione +1d adicional de dano.",
+    main: true
   },
+
   weapon_missile_launcher: {
+    name: "Lança-mísseis",
     damage: "6d8",
     critical: "20/x5",
     range: "Longa",
-    damageType: "Fogo/Impacto",
+    damageType: "Fogo / Impacto",
     ammunition: "Mísseis",
     description:
-      "Mísseis totalmente teleguiados, eles são colocados com muito cuidado dentro da lataria do veículo, e quando é acionado é recarregado com cuidado durante uma rodada, e será preciso mais outra rodada para analisar e localizar o alvo, sendo assim, na terceira rodada o ataque teleguiado, sendo quase impossível de ser esquivado, apenas motoristas que estão além das capacidades humanas podem. É preciso cinco rodadas para poder escapar do míssil, precisando tirar 18, 19 ou 20 em Pilotagem nessas cinco rodadas consecutivamente para cada rodada."
+      "Mísseis totalmente teleguiados, colocados cuidadosamente dentro da lataria do veículo. O acionamento exige uma rodada para recarregar e preparar o sistema e mais uma rodada para analisar e localizar o alvo. Na terceira rodada ocorre o ataque teleguiado, sendo quase impossível de ser esquivado: apenas motoristas além das capacidades humanas podem fazê-lo. O alvo tem cinco rodadas para escapar do míssil, precisando obter 18, 19 ou 20 em Pilotagem em cada uma dessas cinco rodadas consecutivas.",
+    main: true
   },
+
   weapon_spiked_armor: {
+    name: "Couraça de Espinhos",
     damage: "3d12",
     critical: "19/x3",
     range: "Médio",
     damageType: "Balístico",
-    ammunition: "—",
+    ammunition: "Não utiliza",
     description:
-      "A lataria do carro fica com espinhos (não tão grandes) que o protegem de possíveis impactos vindos ao veículo, podendo causar um pouco de dano de volta. Só pode ser usado quando o veículo for médio para cima, ganhando +1d quanto maior o veículo for (Grande +1, Enorme +2 e Colossal +3)."
+      "A lataria do veículo recebe espinhos que protegem contra possíveis impactos e podem causar dano de volta. Só pode ser utilizada em veículos médios ou maiores. Recebe +1d de dano para cada categoria de tamanho acima de Médio: Grande +1d, Enorme +2d e Colossal +3d.",
+    main: false
   },
+
   weapon_flamethrower: {
+    name: "Lança-chamas",
     damage: "1d8",
     critical: "20/x3",
-    range: "Corpo-a-corpo",
+    range: "Corpo a corpo",
     damageType: "Fogo",
     ammunition: "Combustível",
     description:
-      "Lança-Chamas especializados para serem utilizados para derreter a lataria e causar desfoque no alvo. O alvo precisa fazer um teste de Fortitude (sua DT é = 10 + Nível de NEX + AGI) para não ficar 'Ofuscado' e precisa fazer um teste igualmente de Pilotagem logo após isso para não sair da pista ou acabar causando problemas. Veículos que tem partes abertas causam danos no motorista igualmente (motos, conversíveis etc)."
+      "Lança-chamas especializados para derreter a lataria e causar desfoque no alvo. O alvo precisa fazer um teste de Fortitude (DT = 10 + Nível de NEX + AGI) para não ficar Ofuscado. Em seguida, precisa fazer um teste de Pilotagem para não sair da pista ou causar problemas. Veículos com partes abertas, como motos e conversíveis, também causam danos ao motorista.",
+    main: true
   },
+
   weapon_snowplow: {
+    name: "Pá de neve",
     damage: "1d12",
     critical: "20/x2",
-    range: "Corpo-a-corpo",
+    range: "Corpo a corpo",
     damageType: "Impacto",
-    ammunition: "—",
+    ammunition: "Não utiliza",
     description:
-      "Usada principalmente para limpar neve em tempos desse tipo, a pá também pode ser bastante útil para limpar corpos, e aqui não é diferente. Caso desfere um ataque usando o veículo que está pilotando na parte dos lados, frente e trás diretamente, além de causar o dano faz o veículo alvo ficar estabilizado, obrigando ao piloto do veículo alvo fazer um teste de Pilotagem com -1d no teste (sua DT é = 10 + Nível de NEX + AGI) para poder estabilizar o veículo, caso falhe, ele terá que rodar uma moeda (1d2), 1 sendo capotar recebendo x5 o dano recebido no veículo para todos dentro do veículo capotando o veículo e 2 irá apenas pará-lo bruscamente."
+      "Usada principalmente para limpar neve, a pá também pode ser útil para limpar corpos. Ao atacar diretamente um veículo pela frente, pelos lados ou por trás, além de causar dano, deixa o veículo alvo instável. O piloto precisa realizar um teste de Pilotagem com -1d (DT = 10 + Nível de NEX + AGI). Se falhar, deve rolar 1d2: resultado 1 significa capotar, recebendo dano x5 no veículo e atingindo todos dentro dele; resultado 2 significa parar bruscamente.",
+    main: true
   }
 };
 
-function value(row: VanRow, key: string, fallback: unknown = "") {
-  return row[key] ?? fallback;
+const MAIN_WEAPON_CODES = Object.entries(WEAPONS)
+  .filter(([, weapon]) => weapon.main)
+  .map(([code]) => code);
+
+const ALL_WEAPON_CODES = Object.keys(WEAPONS);
+
+const PREINSTALLED_CODES = [
+  "computer",
+  "technological_computer",
+  "fridge",
+  "frigobar",
+  "reclining_seats",
+  "reclining_benches"
+];
+
+function isWeapon(code: string) {
+  return ALL_WEAPON_CODES.includes(code);
 }
 
-function numeric(input: unknown, fallback = 0): number {
-  const result = Number(input);
-  return Number.isFinite(result) ? result : fallback;
+function isMainWeapon(code: string) {
+  return MAIN_WEAPON_CODES.includes(code);
 }
 
-function text(input: unknown): string {
-  if (input === null || input === undefined || input === "") return "—";
-  return String(input);
+function isArmored(code: string) {
+  return code === "weapon_spiked_armor";
 }
 
-function Button({
-  children,
-  onClick,
-  disabled = false,
-  danger = false
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        border: danger
-          ? "1px solid #a52b2b"
-          : "1px solid rgba(255,255,255,.18)",
-        background: danger
-          ? "rgba(150,25,25,.2)"
-          : "rgba(255,255,255,.06)",
-        color: "#eee",
-        padding: "10px 14px",
-        cursor: disabled ? "not-allowed" : "pointer",
-        opacity: disabled ? .5 : 1,
-        fontWeight: 700,
-        letterSpacing: ".04em"
-      }}
-    >
-      {children}
-    </button>
-  );
+function isArmedUpgrade(code: string) {
+  return code === "armed";
 }
 
-function Panel({
-  title,
-  children
-}: {
+/* -------------------------------------------------------------------------- */
+/* NAVEGAÇÃO                                                                    */
+/* -------------------------------------------------------------------------- */
+
+const sections: {
+  id: string;
   title: string;
-  children: React.ReactNode;
+  table: VanTableKey;
+  icon: typeof Boxes;
+  note?: string;
+}[] = [
+  { id: "fuel", title: "COMBUSTÍVEL", table: "van_state", icon: Fuel },
+  { id: "defects", title: "DEFEITOS", table: "van_defects", icon: AlertTriangle },
+  {
+    id: "upgrades",
+    title: "MELHORIAS",
+    table: "van_upgrade_catalog",
+    icon: Wrench,
+    note: "A instalação de melhorias e armamentos depende de aprovação administrativa."
+  },
+  { id: "inventory", title: "INVENTÁRIO", table: "van_inventory", icon: Boxes },
+  { id: "food", title: "FRIGOBAR", table: "van_food", icon: Utensils },
+  { id: "repairs", title: "REPAROS", table: "van_repairs", icon: Wrench },
+  { id: "requests", title: "SOLICITAÇÕES", table: "van_upgrade_requests", icon: Check },
+  { id: "events", title: "HISTÓRICO", table: "van_events", icon: Activity }
+];
+
+/* -------------------------------------------------------------------------- */
+/* UTILITÁRIOS                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function textValue(value: unknown, fallback = ""): string {
+  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  if (typeof value === "boolean") return value ? "Sim" : "Não";
+  return fallback;
+}
+
+function numberValue(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function humanize(value: unknown, fallback: string): string {
+  return textValue(value, fallback)
+    .replaceAll("_", " ")
+    .replaceAll("-", " ")
+    .toLocaleLowerCase("pt-BR")
+    .replace(/(^\w|\s\w)/g, (letter) =>
+      letter.toLocaleUpperCase("pt-BR")
+    );
+}
+
+function formatDate(value: unknown): string {
+  if (!value) return "Data não informada";
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return "Data não disponível";
+
+  return date.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function statusLabel(status: unknown): string {
+  switch (String(status ?? "").toLowerCase()) {
+    case "pending": return "Aguardando aprovação";
+    case "approved": return "Aprovada";
+    case "rejected": return "Rejeitada";
+    case "completed": return "Concluído";
+    case "cancelled": return "Cancelado";
+    case "in_progress": return "Em andamento";
+    case "active": return "Ativo";
+    case "resolved": return "Resolvido";
+    default: return humanize(status, "Situação não informada");
+  }
+}
+
+function statusClass(status: unknown): string {
+  switch (String(status ?? "").toLowerCase()) {
+    case "approved":
+    case "completed":
+    case "resolved":
+      return styles.statusSuccess;
+    case "rejected":
+    case "cancelled":
+      return styles.statusDanger;
+    case "pending":
+    case "in_progress":
+      return styles.statusPending;
+    default:
+      return styles.statusNeutral;
+  }
+}
+
+function EmptyState({
+  children = "Nenhum registro disponível no momento."
+}: {
+  children?: string;
 }) {
   return (
-    <section
-      style={{
-        border: "1px solid rgba(255,255,255,.12)",
-        background: "rgba(0,0,0,.2)",
-        padding: 16,
-        marginTop: 14,
-        minWidth: 0
-      }}
-    >
-      <h3 style={{ marginTop: 0, letterSpacing: ".06em" }}>{title}</h3>
-      {children}
-    </section>
+    <div className={styles.emptyCard}>
+      <Package size={20} />
+      <p>{children}</p>
+    </div>
   );
 }
 
-function Stat({
+function CardGrid({ children }: { children: ReactNode }) {
+  return <div className={styles.cardGrid}>{children}</div>;
+}
+
+function InfoCard({
+  icon: Icon,
+  eyebrow,
+  title,
+  description,
+  children,
+  status,
+  className
+}: {
+  icon?: typeof Boxes;
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  children?: ReactNode;
+  status?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <article className={`${styles.infoCard} ${className ?? ""}`}>
+      <div className={styles.infoCardHeader}>
+        <div className={styles.infoCardTitle}>
+          {Icon && (
+            <span className={styles.infoCardIcon}>
+              <Icon size={16} />
+            </span>
+          )}
+          <div>
+            {eyebrow && <span className={styles.cardEyebrow}>{eyebrow}</span>}
+            <h3>{title}</h3>
+          </div>
+        </div>
+        {status}
+      </div>
+
+      {description && <p className={styles.cardDescription}>{description}</p>}
+      {children && <div className={styles.cardContent}>{children}</div>}
+    </article>
+  );
+}
+
+function CardStat({
   label,
   value
 }: {
   label: string;
-  value: React.ReactNode;
+  value: ReactNode;
 }) {
   return (
-    <div
-      style={{
-        padding: 12,
-        border: "1px solid rgba(255,255,255,.1)",
-        background: "rgba(255,255,255,.025)"
-      }}
-    >
-      <small style={{ opacity: .65 }}>{label}</small>
-      <div style={{ fontSize: 20, fontWeight: 800, marginTop: 5 }}>
-        {value}
+    <div className={styles.cardStat}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function FriendlyLoadError() {
+  return (
+    <div className={styles.dataError}>
+      <AlertTriangle size={16} />
+      <div>
+        <strong>INFORMAÇÕES INDISPONÍVEIS</strong>
+        <p>Não foi possível carregar esta área. Tente novamente mais tarde.</p>
       </div>
     </div>
   );
 }
+
+/* -------------------------------------------------------------------------- */
+/* MELHORIAS E ARMAMENTOS                                                       */
+/* -------------------------------------------------------------------------- */
+
+function UpgradeCatalog({
+  catalog,
+  installed,
+  requests,
+  role,
+  onNotice,
+  onSubmitted
+}: {
+  catalog: VanRow[];
+  installed: VanRow[];
+  requests: VanRow[];
+  role: string | null;
+  onNotice: (message: string) => void;
+  onSubmitted: (code: string) => void;
+}) {
+  const [requestNote, setRequestNote] = useState("");
+  const [submitting, setSubmitting] = useState<string | null>(null);
+
+  const admin = role === "admin";
+  const operator = role === "operator";
+
+  const catalogItems = catalog as Upgrade[];
+  const installedItems = installed as InstalledUpgrade[];
+  const requestItems = requests as UpgradeRequest[];
+
+  const installedQuantity = (code: string) =>
+    installedItems
+      .filter((item) => item.upgrade_code === code)
+      .reduce((total, item) => total + numberValue(item.quantity, 1), 0);
+
+  const isInstalled = (code: string) => installedQuantity(code) > 0;
+
+  const hasArmed = isInstalled("armed");
+
+  const installedMainWeapon = MAIN_WEAPON_CODES.find(isInstalled) ?? null;
+
+  const acquiredCount = catalogItems.reduce((total, item) => {
+    const code = String(item.code ?? "");
+    if (isWeapon(code)) return total;
+    if (!item.counts_toward_limit) return total;
+    return total + installedQuantity(code);
+  }, 0);
+
+  const pendingFor = (code: string) =>
+    requestItems.some(
+      (request) =>
+        request.upgrade_code === code &&
+        request.status === "pending"
+    );
+
+  const pendingMainWeapon = requestItems.some(
+    (request) =>
+      isMainWeapon(String(request.upgrade_code ?? "")) &&
+      request.status === "pending"
+  );
+
+  const pendingWeaponSwap = Boolean(
+    installedMainWeapon && pendingMainWeapon
+  );
+
+  function validateRequest(upgrade: Upgrade): string | null {
+    const code = String(upgrade.code ?? "");
+
+    if (isWeapon(code)) {
+      if (!hasArmed) {
+        return "É necessário instalar a melhoria Armado antes de solicitar um armamento.";
+      }
+
+      if (isMainWeapon(code)) {
+        if (installedMainWeapon === code) {
+          return "Este armamento já está instalado.";
+        }
+
+        if (pendingMainWeapon) {
+          return "Já existe uma solicitação pendente de arma principal.";
+        }
+      }
+
+      if (isArmored(code) && isInstalled(code)) {
+        return "A Couraça de Espinhos já está instalada.";
+      }
+    }
+
+    if (isArmedUpgrade(code)) {
+      if (hasArmed) return "A melhoria Armado já está instalada.";
+
+      if (ALL_WEAPON_CODES.some(isInstalled)) {
+        return "Remova todos os armamentos antes de remover ou reinstalar Armado.";
+      }
+    }
+
+    return null;
+  }
+
+  async function requestUpgrade(upgrade: Upgrade) {
+    const code = String(upgrade.code ?? "");
+
+    if (!code || !supabase) {
+      onNotice("NÃO FOI POSSÍVEL ENVIAR A SOLICITAÇÃO.");
+      return;
+    }
+
+    if (!operator) {
+      onNotice("APENAS JOGADORES PODEM ENVIAR SOLICITAÇÕES.");
+      return;
+    }
+
+    if (upgrade.is_preinstalled || PREINSTALLED_CODES.includes(code)) {
+      onNotice("ESTA MELHORIA JÁ FAZ PARTE DA VAN.");
+      return;
+    }
+
+    if (pendingFor(code)) {
+      onNotice("JÁ EXISTE UMA SOLICITAÇÃO PENDENTE PARA ESTA MELHORIA.");
+      return;
+    }
+
+    const validation = validateRequest(upgrade);
+    if (validation) {
+      onNotice(validation.toUpperCase());
+      return;
+    }
+
+    const weapon = isWeapon(code);
+    const acquired = installedQuantity(code);
+    const maximum = numberValue(upgrade.max_acquisitions, 1);
+
+    if (!weapon && acquired >= maximum) {
+      onNotice("LIMITE DE AQUISIÇÕES DESTA MELHORIA ATINGIDO.");
+      return;
+    }
+
+    if (
+      !weapon &&
+      upgrade.counts_toward_limit &&
+      acquiredCount >= 5
+    ) {
+      onNotice("A VAN JÁ POSSUI CINCO MELHORIAS ADICIONAIS.");
+      return;
+    }
+
+    setSubmitting(code);
+    onNotice("");
+
+    try {
+      const {
+        data: { user },
+        error: userError
+      } = await supabase.auth.getUser();
+
+      if (userError) throw userError;
+      if (!user) throw new Error("SUA SESSÃO NÃO FOI CONFIRMADA.");
+
+      const noteParts: string[] = [];
+
+      if (requestNote.trim()) noteParts.push(requestNote.trim());
+
+      if (isMainWeapon(code) && installedMainWeapon) {
+        noteParts.push(
+          `SOLICITAÇÃO DE TROCA: substituir ${WEAPONS[installedMainWeapon].name} por ${WEAPONS[code].name}.`
+        );
+      }
+
+      if (isArmored(code)) {
+        noteParts.push("ARMAMENTO SECUNDÁRIO: pode coexistir com uma arma principal.");
+      }
+
+      const { error } = await supabase
+        .from("van_upgrade_requests")
+        .insert({
+          upgrade_code: code,
+          requested_by: user.id,
+          status: "pending",
+          request_note: noteParts.join("\n")
+        });
+
+      if (error) throw error;
+
+      onSubmitted(code);
+      setRequestNote("");
+
+      onNotice(
+        `SOLICITAÇÃO DE "${WEAPONS[code]?.name ?? upgrade.name}" ENVIADA COM SUCESSO.`
+      );
+    } catch (error: unknown) {
+      console.error("[AUSC] Erro ao solicitar melhoria:", error);
+      onNotice(
+        error instanceof Error
+          ? `NÃO FOI POSSÍVEL ENVIAR A SOLICITAÇÃO: ${error.message}`
+          : "OCORREU UM ERRO AO ENVIAR A SOLICITAÇÃO."
+      );
+    } finally {
+      setSubmitting(null);
+    }
+  }
+
+  const regularUpgrades = catalogItems.filter(
+    (item) => !isWeapon(String(item.code ?? ""))
+  );
+
+  const weaponUpgrades = catalogItems.filter(
+    (item) => isWeapon(String(item.code ?? ""))
+  );
+
+  const renderUpgradeCard = (upgrade: Upgrade) => {
+    const code = String(upgrade.code ?? "");
+    const weapon = isWeapon(code);
+    const weaponInfo = WEAPONS[code];
+
+    const quantity = installedQuantity(code);
+    const maximum = numberValue(upgrade.max_acquisitions, 1);
+    const preinstalled =
+      Boolean(upgrade.is_preinstalled) ||
+      PREINSTALLED_CODES.includes(code);
+
+    const pending = pendingFor(code);
+    const reachedMaximum = quantity >= maximum;
+
+    const reachedGlobalLimit =
+      !weapon &&
+      Boolean(upgrade.counts_toward_limit) &&
+      acquiredCount >= 5;
+
+    const validation = validateRequest(upgrade);
+
+    const unavailable =
+      preinstalled ||
+      pending ||
+      reachedMaximum ||
+      reachedGlobalLimit ||
+      Boolean(validation);
+
+    const isCurrentWeapon = isMainWeapon(code) && installedMainWeapon === code;
+
+    return (
+      <InfoCard
+        key={code}
+        eyebrow={
+          weapon
+            ? "ARMAMENTO ESPECIAL"
+            : humanize(upgrade.category, "Melhoria")
+        }
+        title={weaponInfo?.name ?? textValue(upgrade.name, "Melhoria sem nome")}
+        description={
+          weaponInfo?.description ??
+          textValue(upgrade.description, "Nenhuma descrição disponível.")
+        }
+        icon={weapon ? Crosshair : Wrench}
+        className={
+          preinstalled
+            ? styles.cardPreinstalled
+            : quantity > 0
+              ? styles.cardInstalled
+              : ""
+        }
+        status={
+          preinstalled ? (
+            <span className={styles.statusNeutral}>
+              <Lock size={11} /> DE FÁBRICA
+            </span>
+          ) : quantity > 0 ? (
+            <span className={styles.statusSuccess}>
+              <CheckCircle2 size={12} /> INSTALADA
+            </span>
+          ) : pending ? (
+            <span className={styles.statusPending}>PENDENTE</span>
+          ) : null
+        }
+      >
+        {weaponInfo && (
+          <div className={styles.cardStats}>
+            <CardStat label="DANO" value={weaponInfo.damage} />
+            <CardStat label="CRÍTICO" value={weaponInfo.critical} />
+            <CardStat label="ALCANCE" value={weaponInfo.range} />
+            <CardStat label="TIPO" value={weaponInfo.damageType} />
+            <CardStat label="MUNIÇÃO" value={weaponInfo.ammunition} />
+          </div>
+        )}
+
+        {upgrade.mechanical_effect && (
+          <div className={styles.effectBox}>
+            <span>EFEITO CADASTRADO</span>
+            <p>{textValue(upgrade.mechanical_effect)}</p>
+          </div>
+        )}
+
+        {upgrade.requirements && (
+          <p className={styles.requirementText}>
+            REQUISITOS: {upgrade.requirements}
+          </p>
+        )}
+
+        <div className={styles.cardStats}>
+          <CardStat
+            label="CUSTO"
+            value={weapon ? "0 sucata" : `${numberValue(upgrade.cost_scrap)} sucata`}
+          />
+
+          <CardStat
+            label="INSTALADAS"
+            value={weapon ? (quantity > 0 ? "SIM" : "NÃO") : `${quantity} / ${maximum}`}
+          />
+        </div>
+
+        {weapon && (
+          <div className={styles.effectBox}>
+            <span>REGRAS DE INSTALAÇÃO</span>
+            <p>
+              {code === "weapon_spiked_armor"
+                ? "Não ocupa espaço adicional e pode coexistir com uma arma principal."
+                : "Arma principal: somente uma pode estar instalada por vez."}
+            </p>
+          </div>
+        )}
+
+        {isCurrentWeapon && (
+          <span className={styles.preinstalledNote}>
+            <CheckCircle2 size={12} />
+            ARMA PRINCIPAL ATUAL
+          </span>
+        )}
+
+        {preinstalled && (
+          <span className={styles.preinstalledNote}>
+            <Lock size={11} />
+            PRÉ-INSTALADA DE FÁBRICA
+          </span>
+        )}
+
+        {!admin && (
+          <button
+            type="button"
+            className={styles.cardAction}
+            disabled={unavailable || submitting === code}
+            onClick={() => requestUpgrade(upgrade)}
+          >
+            {submitting === code
+              ? "ENVIANDO..."
+              : preinstalled
+                ? "PRÉ-INSTALADA"
+                : pending
+                  ? "SOLICITAÇÃO PENDENTE"
+                  : !hasArmed && weapon
+                    ? "REQUER ARMADO"
+                    : isCurrentWeapon
+                      ? "JÁ INSTALADA"
+                      : validation
+                        ? "INDISPONÍVEL"
+                        : weapon && installedMainWeapon && isMainWeapon(code)
+                          ? "SOLICITAR TROCA"
+                          : (
+                            <>
+                              <Send size={13} />
+                              {weapon ? "SOLICITAR ARMAMENTO" : "SOLICITAR MELHORIA"}
+                            </>
+                          )}
+          </button>
+        )}
+
+        {admin && (
+          <span className={styles.adminManagementNote}>
+            GERENCIAMENTO PELO PAINEL ADMINISTRATIVO
+          </span>
+        )}
+      </InfoCard>
+    );
+  };
+
+  return (
+    <div className={styles.panelContent}>
+      <div className={styles.upgradeCapacity}>
+        <div className={styles.upgradeCapacityHeader}>
+          <div>
+            <span className={styles.cardEyebrow}>CAPACIDADE DE MELHORIAS</span>
+            <strong>
+              {acquiredCount} <small>/ 5</small>
+            </strong>
+          </div>
+          <span className={styles.capacityCaption}>
+            MELHORIAS QUE OCUPAM ESPAÇO
+          </span>
+        </div>
+
+        <div className={styles.capacityTrack}>
+          <i style={{ width: `${Math.min(100, (acquiredCount / 5) * 100)}%` }} />
+        </div>
+
+        <p>
+          Armado ocupa 1 espaço e custa 6 sucatas. Os armamentos não ocupam
+          espaços adicionais. Computador, Frigobar e Bancos Reclináveis
+          também não ocupam o limite.
+        </p>
+      </div>
+
+      <div className={styles.effectBox}>
+        <span>SITUAÇÃO DO SISTEMA DE ARMAS</span>
+        <p>
+          {hasArmed
+            ? "Sistema Armado instalado. A Van está habilitada para receber armamentos."
+            : "Sistema Armado não instalado. Instale Armado antes de solicitar qualquer armamento."}
+        </p>
+        <p>
+          Arma principal atual:{" "}
+          <strong>
+            {installedMainWeapon
+              ? WEAPONS[installedMainWeapon].name
+              : "Nenhuma"}
+          </strong>
+        </p>
+        <p>
+          Couraça de Espinhos:{" "}
+          <strong>{isInstalled("weapon_spiked_armor") ? "Instalada" : "Não instalada"}</strong>
+        </p>
+        {pendingWeaponSwap && (
+          <p>Existe uma solicitação pendente de troca de arma principal.</p>
+        )}
+      </div>
+
+      {!admin && (
+        <div className={styles.requestNoteField}>
+          <label htmlFor="upgrade-request-note">
+            OBSERVAÇÃO DA SOLICITAÇÃO · OPCIONAL
+          </label>
+          <textarea
+            id="upgrade-request-note"
+            value={requestNote}
+            onChange={(event) => setRequestNote(event.target.value)}
+            maxLength={500}
+            placeholder="Explique por que esta melhoria ou armamento é necessário..."
+            rows={3}
+          />
+        </div>
+      )}
+
+      <div className={styles.detailHeading}>
+        <Wrench size={16} />
+        <div>
+          <span className={styles.eyebrow}>CATÁLOGO</span>
+          <h2>MELHORIAS DA VAN</h2>
+        </div>
+      </div>
+
+      {regularUpgrades.length === 0 ? (
+        <EmptyState>Nenhuma melhoria disponível no catálogo.</EmptyState>
+      ) : (
+        <CardGrid>
+          {regularUpgrades.map(renderUpgradeCard)}
+        </CardGrid>
+      )}
+
+      <div className={styles.detailHeading}>
+        <Crosshair size={16} />
+        <div>
+          <span className={styles.eyebrow}>SISTEMA DE ARMAMENTO</span>
+          <h2>ARMAMENTOS ESPECIAIS</h2>
+        </div>
+      </div>
+
+      {weaponUpgrades.length === 0 ? (
+        <EmptyState>
+          Os armamentos ainda não foram cadastrados no catálogo do banco de dados.
+          Cadastre os seis códigos de armamento para que apareçam nesta área.
+        </EmptyState>
+      ) : (
+        <CardGrid>
+          {weaponUpgrades.map(renderUpgradeCard)}
+        </CardGrid>
+      )}
+
+      {requestItems.length > 0 && (
+        <div className={styles.recentRequests}>
+          <h3>SOLICITAÇÕES RECENTES</h3>
+          <CardGrid>
+            {requestItems.map((request, index) => {
+              const upgrade = catalogItems.find(
+                (item) => item.code === request.upgrade_code
+              );
+              const code = String(request.upgrade_code ?? "");
+
+              return (
+                <InfoCard
+                  key={String(request.id ?? index)}
+                  title={
+                    WEAPONS[code]?.name ??
+                    textValue(upgrade?.name, "Melhoria solicitada")
+                  }
+                  description={textValue(
+                    request.request_note,
+                    "Nenhuma observação registrada."
+                  )}
+                  icon={Clock3}
+                  status={
+                    <span className={statusClass(request.status)}>
+                      {statusLabel(request.status)}
+                    </span>
+                  }
+                />
+              );
+            })}
+          </CardGrid>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* COMBUSTÍVEL                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function FuelPanel({
+  summary,
+  inventory
+}: {
+  summary: StateSummary;
+  inventory: VanRow[];
+}) {
+  const fuelItems = (inventory as InventoryItem[]).filter((item) => {
+    const searchable = [
+      item.name,
+      item.item_type,
+      item.category,
+      item.storage_area
+    ].filter(Boolean).join(" ").toLowerCase();
+
+    return /gal[aã]o|combust[ií]vel|gasolina/.test(searchable);
+  });
+
+  const percentage =
+    summary.fuel !== null &&
+    summary.fuelMax !== null &&
+    summary.fuelMax > 0
+      ? Math.max(0, Math.min(100, (summary.fuel / summary.fuelMax) * 100))
+      : 0;
+
+  return (
+    <div className={styles.panelContent}>
+      <CardGrid>
+        <InfoCard
+          icon={Fuel}
+          eyebrow="RESERVA ATUAL"
+          title="Combustível disponível"
+          description="Dados de combustível restantes para as viagens da Van."
+          className={styles.fuelMainCard}
+        >
+          <div className={styles.fuelAmount}>
+            <strong>{summary.fuel ?? "—"}</strong>
+            <span>d6 disponíveis de {summary.fuelMax ?? "—"}d6</span>
+          </div>
+          <div className={styles.fuelTrack}>
+            <i style={{ width: `${percentage}%` }} />
+          </div>
+        </InfoCard>
+
+        <InfoCard
+          icon={Gauge}
+          eyebrow="REGRAS DE VIAGEM"
+          title="Consumo de combustível"
+          description="A reserva é verificada durante o deslocamento."
+        >
+          <p className={styles.cardPlainText}>
+            Ao iniciar uma viagem, os dados de combustível são rolados.
+            Cada resultado 1 representa um dado perdido permanentemente.
+            Os demais dados permanecem na reserva. O consumo durante a viagem
+            é de 1d6 por hora percorrida.
+          </p>
+        </InfoCard>
+
+        <InfoCard
+          icon={Droplets}
+          eyebrow="REABASTECIMENTO"
+          title="Galões disponíveis"
+          description="Itens de combustível identificados no inventário."
+        >
+          {fuelItems.length > 0 ? (
+            <div className={styles.miniItemList}>
+              {fuelItems.map((item, index) => (
+                <div key={String(item.id ?? index)} className={styles.miniItem}>
+                  <div>
+                    <strong>{textValue(item.name, "Galão de combustível")}</strong>
+                    <span>{textValue(item.description, "Item armazenado na Van.")}</span>
+                  </div>
+                  <b>×{numberValue(item.quantity, 1)}</b>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className={styles.cardPlainText}>
+              Nenhum galão identificado no inventário.
+            </p>
+          )}
+          <p className={styles.cardPlainText}>
+            Cada galão recupera 2d6 de combustível, respeitando a capacidade
+            máxima do tanque.
+          </p>
+        </InfoCard>
+      </CardGrid>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* DEFEITOS                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function DefectsPanel({ rows }: { rows: VanRow[] }) {
+  const defects = rows as Defect[];
+
+  if (defects.length === 0) {
+    return <EmptyState>Nenhuma avaria cadastrada para a Van.</EmptyState>;
+  }
+
+  return (
+    <CardGrid>
+      {defects.map((defect, index) => {
+        const quantity = numberValue(defect.quantity);
+        const maximum = Math.max(1, numberValue(defect.max_quantity, 1));
+        const active = quantity > 0;
+
+        return (
+          <InfoCard
+            key={String(defect.id ?? index)}
+            icon={AlertTriangle}
+            eyebrow="AVARIA"
+            title={textValue(defect.defect_name, "Defeito sem identificação")}
+            description={textValue(defect.description, "Nenhuma descrição disponível.")}
+            status={
+              <span className={active ? styles.statusDanger : styles.statusSuccess}>
+                {active ? "ATIVO" : "SEM AVARIA"}
+              </span>
+            }
+            className={active ? styles.cardDefectActive : ""}
+          >
+            <div className={styles.defectQuantity}>
+              <strong>{quantity}</strong>
+              <span>de {maximum} ocorrências</span>
+            </div>
+            <div className={styles.defectTrack}>
+              <i style={{ width: `${Math.min(100, (quantity / maximum) * 100)}%` }} />
+            </div>
+          </InfoCard>
+        );
+      })}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* INVENTÁRIO                                                                   */
+/* -------------------------------------------------------------------------- */
+
+function InventoryPanel({ rows }: { rows: VanRow[] }) {
+  const items = rows as InventoryItem[];
+
+  if (items.length === 0) {
+    return <EmptyState>O inventário está vazio.</EmptyState>;
+  }
+
+  return (
+    <CardGrid>
+      {items.map((item, index) => (
+        <InfoCard
+          key={String(item.id ?? index)}
+          icon={Boxes}
+          eyebrow={humanize(item.category, "Item armazenado")}
+          title={textValue(item.name, "Item sem nome")}
+          description={textValue(item.description, "Nenhuma descrição disponível.")}
+        >
+          <div className={styles.cardStats}>
+            <CardStat label="QUANTIDADE" value={numberValue(item.quantity, 1)} />
+            <CardStat label="ESPAÇOS" value={numberValue(item.spaces)} />
+          </div>
+          {(item.storage_area || item.item_type) && (
+            <div className={styles.itemLocation}>
+              {item.storage_area && (
+                <span>
+                  <Package size={12} />
+                  {humanize(item.storage_area, "Armazenamento")}
+                </span>
+              )}
+              {item.item_type && <span>{humanize(item.item_type, "Item")}</span>}
+            </div>
+          )}
+        </InfoCard>
+      ))}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* FRIGOBAR                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function FoodPanel({ rows }: { rows: VanRow[] }) {
+  const food = rows[0] as FoodStock | undefined;
+
+  if (!food) {
+    return <EmptyState>As informações do frigobar ainda não estão disponíveis.</EmptyState>;
+  }
+
+  const foodCards = [
+    {
+      key: "nutritive",
+      title: "Comida nutritiva",
+      value: numberValue(food.nutritive),
+      icon: Utensils,
+      description: "Dormir após consumir aumenta a recuperação de PV no interlúdio."
+    },
+    {
+      key: "energetic",
+      title: "Comida energética",
+      value: numberValue(food.energetic),
+      icon: Activity,
+      description: "Dormir após consumir aumenta a recuperação de PE no interlúdio."
+    },
+    {
+      key: "quick_meal",
+      title: "Refeições rápidas",
+      value: numberValue(food.quick_meal),
+      icon: Clock3,
+      description: "Revisar um caso no interlúdio concede +5 em um teste de perícia."
+    },
+    {
+      key: "water",
+      title: "Água",
+      value: numberValue(food.water),
+      icon: Droplets,
+      description: "Unidades de água disponíveis."
+    }
+  ];
+
+  return (
+    <div className={styles.panelContent}>
+      <CardGrid>
+        {foodCards.map((item) => (
+          <InfoCard
+            key={item.key}
+            icon={item.icon}
+            eyebrow="ESTOQUE"
+            title={item.title}
+            description={item.description}
+          >
+            <div className={styles.foodAmount}>
+              <strong>{item.value}</strong>
+              <span>unidades disponíveis</span>
+            </div>
+            <p className={styles.cardPlainText}>Limite: 6 unidades por categoria.</p>
+          </InfoCard>
+        ))}
+      </CardGrid>
+
+      <div className={styles.capacityCards}>
+        <div className={styles.capacityCard}>
+          <Utensils size={15} />
+          <div>
+            <span>CAPACIDADE DE ALIMENTOS</span>
+            <strong>{numberValue(food.food_capacity)}</strong>
+          </div>
+        </div>
+        <div className={styles.capacityCard}>
+          <Droplets size={15} />
+          <div>
+            <span>CAPACIDADE DE ÁGUA</span>
+            <strong>{numberValue(food.water_capacity)}</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* REPAROS                                                                      */
+/* -------------------------------------------------------------------------- */
+
+function RepairsPanel({ rows }: { rows: VanRow[] }) {
+  const repairs = rows as Repair[];
+
+  if (repairs.length === 0) {
+    return <EmptyState>Nenhum reparo solicitado ou registrado.</EmptyState>;
+  }
+
+  return (
+    <CardGrid>
+      {repairs.map((repair, index) => (
+        <InfoCard
+          key={String(repair.id ?? index)}
+          icon={Wrench}
+          eyebrow="SERVIÇO DE MANUTENÇÃO"
+          title={humanize(repair.repair_type, "Reparo")}
+          description={textValue(repair.request_note, "Nenhuma observação informada.")}
+          status={
+            <span className={statusClass(repair.status)}>
+              {statusLabel(repair.status)}
+            </span>
+          }
+        >
+          <div className={styles.cardStats}>
+            <CardStat
+              label="RECUPERAÇÃO"
+              value={numberValue(repair.hp_amount) > 0 ? `${numberValue(repair.hp_amount)} PV` : "—"}
+            />
+            <CardStat label="CUSTO" value={`${numberValue(repair.scrap_cost)} sucata`} />
+          </div>
+          {repair.review_note && (
+            <div className={styles.reviewNote}>
+              <span>RESPOSTA DA MANUTENÇÃO</span>
+              <p>{repair.review_note}</p>
+            </div>
+          )}
+          <div className={styles.cardDate}>
+            <CalendarDays size={12} />
+            {formatDate(repair.created_at)}
+          </div>
+        </InfoCard>
+      ))}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* SOLICITAÇÕES                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function RequestsPanel({
+  upgradeRequests,
+  repairs,
+  catalog
+}: {
+  upgradeRequests: VanRow[];
+  repairs: VanRow[];
+  catalog: VanRow[];
+}) {
+  const upgrades = catalog as Upgrade[];
+  const requests = upgradeRequests as UpgradeRequest[];
+  const repairRequests = repairs as Repair[];
+
+  const combined = [
+    ...requests.map((request) => ({
+      id: request.id,
+      kind: "upgrade" as const,
+      status: request.status,
+      created_at: request.created_at,
+      note: request.request_note,
+      title:
+        WEAPONS[String(request.upgrade_code ?? "")]?.name ??
+        upgrades.find((upgrade) => upgrade.code === request.upgrade_code)?.name ??
+        "Solicitação de melhoria"
+    })),
+    ...repairRequests.map((repair) => ({
+      id: repair.id,
+      kind: "repair" as const,
+      status: repair.status,
+      created_at: repair.created_at,
+      note: repair.request_note,
+      review_note: repair.review_note,
+      title: humanize(repair.repair_type, "Solicitação de reparo")
+    }))
+  ].sort((a, b) => {
+    const dateA = a.created_at ? new Date(String(a.created_at)).getTime() : 0;
+    const dateB = b.created_at ? new Date(String(b.created_at)).getTime() : 0;
+    return dateB - dateA;
+  });
+
+  if (combined.length === 0) {
+    return <EmptyState>Não existem solicitações registradas.</EmptyState>;
+  }
+
+  return (
+    <CardGrid>
+      {combined.map((request, index) => (
+        <InfoCard
+          key={String(request.id ?? `${request.kind}-${index}`)}
+          icon={request.kind === "upgrade" ? Wrench : Shield}
+          eyebrow={request.kind === "upgrade" ? "SOLICITAÇÃO DE MELHORIA" : "SOLICITAÇÃO DE REPARO"}
+          title={request.title}
+          description={textValue(request.note, "Nenhuma observação enviada.")}
+          status={
+            <span className={statusClass(request.status)}>
+              {statusLabel(request.status)}
+            </span>
+          }
+        >
+          {"review_note" in request && request.review_note && (
+            <div className={styles.reviewNote}>
+              <span>RESPOSTA DA ADMINISTRAÇÃO</span>
+              <p>{request.review_note}</p>
+            </div>
+          )}
+          <div className={styles.cardDate}>
+            <CalendarDays size={12} />
+            {formatDate(request.created_at)}
+          </div>
+        </InfoCard>
+      ))}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* HISTÓRICO                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function EventsPanel({ rows }: { rows: VanRow[] }) {
+  const events = [...(rows as VanEvent[])].sort((a, b) => {
+    const dateA = a.created_at ? new Date(String(a.created_at)).getTime() : 0;
+    const dateB = b.created_at ? new Date(String(b.created_at)).getTime() : 0;
+    return dateB - dateA;
+  });
+
+  if (events.length === 0) {
+    return <EmptyState>Nenhum acontecimento registrado até o momento.</EmptyState>;
+  }
+
+  return (
+    <div className={styles.timeline}>
+      {events.map((event, index) => (
+        <article key={String(event.id ?? index)} className={styles.timelineItem}>
+          <div className={styles.timelineMarker}>
+            <Activity size={13} />
+          </div>
+          <div className={styles.timelineCard}>
+            <span className={styles.timelineDate}>{formatDate(event.created_at)}</span>
+            <h3>{humanize(event.event_type, "Acontecimento")}</h3>
+            <p>{textValue(event.description, "Nenhuma descrição registrada.")}</p>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* SETORES INTERNOS                                                              */
+/* -------------------------------------------------------------------------- */
+
+function ZoneInformation({
+  zone,
+  summary,
+  events,
+  inventory,
+  food
+}: {
+  zone: VanZone;
+  summary: StateSummary;
+  events: VanRow[];
+  inventory: VanRow[];
+  food: VanRow[];
+}) {
+  if (zone === "storage") return <div className={styles.zoneCards}><InventoryPanel rows={inventory} /></div>;
+  if (zone === "equipment") return <div className={styles.zoneCards}><FoodPanel rows={food} /></div>;
+  if (zone === "operations") return <div className={styles.zoneCards}><EventsPanel rows={events} /></div>;
+
+  if (zone === "driver") {
+    return (
+      <CardGrid>
+        <InfoCard
+          icon={Shield}
+          eyebrow="CABINE DO MOTORISTA"
+          title="Condução da Van"
+          description="Informações relacionadas à condução e proteção do veículo."
+        >
+          <div className={styles.cardStats}>
+            <CardStat label="DEFESA FINAL" value={summary.defense ?? "—"} />
+            <CardStat label="AGILIDADE DO MOTORISTA" value={summary.driverAgi ?? "—"} />
+          </div>
+        </InfoCard>
+        <InfoCard icon={Gauge} eyebrow="PROTEÇÃO" title="Resistência do veículo">
+          <div className={styles.cardStats}>
+            <CardStat label="RESISTÊNCIA A DANO" value={summary.rd ?? "—"} />
+            <CardStat label="DEFESA BASE" value={summary.defenseBase ?? "—"} />
+          </div>
+        </InfoCard>
+      </CardGrid>
+    );
+  }
+
+  if (zone === "passengers") {
+    return (
+      <CardGrid>
+        <InfoCard
+          icon={Boxes}
+          eyebrow="ÁREA DOS PASSAGEIROS"
+          title="Capacidade de transporte"
+          description="Espaço disponível para a equipe durante as operações."
+        >
+          <div className={styles.fuelAmount}>
+            <strong>{summary.seatsMax ?? "—"}</strong>
+            <span>assentos disponíveis na Van</span>
+          </div>
+        </InfoCard>
+      </CardGrid>
+    );
+  }
+
+  return null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* COMPONENTE PRINCIPAL                                                         */
+/* -------------------------------------------------------------------------- */
 
 export function VanControls({
   data,
@@ -224,917 +1456,276 @@ export function VanControls({
   notice,
   setNotice,
   stateSummary
-}: Props) {
-  const isAdmin = role === "admin";
-  const [activeTab, setActiveTab] = useState("melhorias");
-  const [busy, setBusy] = useState(false);
-  const [inventoryName, setInventoryName] = useState("");
-  const [inventoryDescription, setInventoryDescription] = useState("");
-  const [inventoryQuantity, setInventoryQuantity] = useState("1");
-  const [foodValues, setFoodValues] = useState({
-    nutritive: String(value(data.van_food[0] ?? {}, "nutritive", 2)),
-    energetic: String(value(data.van_food[0] ?? {}, "energetic", 2)),
-    quick_meal: String(value(data.van_food[0] ?? {}, "quick_meal", 1)),
-    water: String(value(data.van_food[0] ?? {}, "water", 5))
-  });
+}: {
+  data: VanData;
+  errors: Partial<Record<VanTableKey, string>>;
+  role: string | null;
+  loading: boolean;
+  selectedZone: VanZone | null;
+  notice: string;
+  setNotice: (value: string) => void;
+  stateSummary: StateSummary;
+}) {
+  const router = useRouter();
 
-  const catalog = data.van_upgrade_catalog;
-  const installed = data.van_upgrades;
-  const requests = data.van_upgrade_requests;
+  const [active, setActive] = useState("fuel");
+  const [submittedCodes, setSubmittedCodes] = useState<string[]>([]);
 
-  const installedCodes = useMemo(
-    () => installed.map((item) => String(value(item, "upgrade_code"))),
-    [installed]
-  );
+  const admin = role === "admin";
 
-  const installedMainWeapon = installedCodes.find((code) =>
-    MAIN_WEAPONS.includes(code)
-  );
+  const hpLow =
+    stateSummary.hp !== null &&
+    stateSummary.hpMax !== null &&
+    stateSummary.hp <= stateSummary.hpMax / 2;
 
-  const installedSpikedArmor = installedCodes.includes(SPIKED_ARMOR);
-  const hasArmed = installedCodes.includes(ARMED_CODE);
-
-  const pendingCodes = requests
-    .filter((request) => value(request, "status") === "pending")
-    .map((request) => String(value(request, "upgrade_code")));
-
-  const installedSlots = installed.reduce((total, item) => {
-    const code = String(value(item, "upgrade_code"));
-    const catalogItem = catalog.find((entry) => value(entry, "code") === code);
-
-    if (
-      value(catalogItem ?? {}, "counts_toward_limit", true) === false ||
-      value(catalogItem ?? {}, "is_preinstalled", false) === true
-    ) {
-      return total;
+  function openAdminPanel() {
+    if (!admin) {
+      setNotice("ACESSO RESTRITO AO MESTRE.");
+      return;
     }
-
-    return total + Math.max(1, numeric(value(item, "quantity"), 1));
-  }, 0);
-
-  const inventoryUsed = data.van_inventory.reduce(
-    (total, item) =>
-      total +
-      Math.max(1, numeric(value(item, "spaces"), 1)) *
-        Math.max(1, numeric(value(item, "quantity"), 1)),
-    0
-  );
-
-  const tabs = [
-    ["melhorias", "MELHORIAS E ARMAS"],
-    ["inventario", "INVENTÁRIO"],
-    ["frigobar", "FRIGOBAR"],
-    ["reparos", "REPAROS"],
-    ["historico", "HISTÓRICO"]
-  ];
-
-  async function refreshNotice(message: string) {
-    setNotice(message);
+    router.push("/van/controle");
   }
 
-  async function requestUpgrade(item: VanRow) {
-    const client = supabase;
-    if (!client || busy) return;
-
-    const code = String(value(item, "code"));
-    const name = String(value(item, "name", code));
-    const isWeapon = MAIN_WEAPONS.includes(code) || code === SPIKED_ARMOR;
-
-    if (isWeapon && !hasArmed) {
-      setNotice("É NECESSÁRIO INSTALAR ARMADO ANTES DE SOLICITAR UMA ARMA.");
-      return;
-    }
-
-    if (isWeapon && code !== SPIKED_ARMOR && installedMainWeapon) {
-      setNotice(
-        "JÁ EXISTE UMA ARMA PRINCIPAL INSTALADA. SOLICITE A TROCA DELA."
-      );
-      return;
-    }
-
-    if (pendingCodes.includes(code)) {
-      setNotice("JÁ EXISTE UMA SOLICITAÇÃO PENDENTE PARA ESTA MELHORIA.");
-      return;
-    }
-
-    if (
-      isWeapon &&
-      code !== SPIKED_ARMOR &&
-      pendingCodes.some((pending) => MAIN_WEAPONS.includes(pending))
-    ) {
-      setNotice("JÁ EXISTE UMA SOLICITAÇÃO PENDENTE DE ARMA PRINCIPAL.");
-      return;
-    }
-
-    setBusy(true);
-    setNotice("");
-
-    try {
-      const { data: userData, error: userError } = await client.auth.getUser();
-      if (userError) throw userError;
-      if (!userData.user) throw new Error("Sessão não encontrada.");
-
-      const { error } = await client.from("van_upgrade_requests").insert({
-        upgrade_code: code,
-        status: "pending",
-        requested_by: userData.user.id
-      });
-
-      if (error) throw error;
-
-      setNotice(`SOLICITAÇÃO DE "${name}" ENVIADA AO MESTRE.`);
-    } catch (error) {
-      setNotice(
-        error instanceof Error
-          ? `FALHA AO SOLICITAR: ${error.message}`
-          : "NÃO FOI POSSÍVEL ENVIAR A SOLICITAÇÃO."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function installAsAdmin(item: VanRow) {
-    const client = supabase;
-    if (!client || busy || !isAdmin) return;
-
-    const code = String(value(item, "code"));
-    const name = String(value(item, "name", code));
-    const isMainWeapon = MAIN_WEAPONS.includes(code);
-    const isArmor = code === SPIKED_ARMOR;
-    const isWeapon = isMainWeapon || isArmor;
-
-    if (isWeapon && !hasArmed) {
-      setNotice("INSTALE ARMADO ANTES DE INSTALAR QUALQUER ARMA.");
-      return;
-    }
-
-    if (isMainWeapon && installedMainWeapon && installedMainWeapon !== code) {
-      setNotice("REMOVA A ARMA PRINCIPAL ATUAL ANTES DE INSTALAR OUTRA.");
-      return;
-    }
-
-    if (installedCodes.includes(code)) {
-      setNotice("ESTA MELHORIA JÁ ESTÁ INSTALADA.");
-      return;
-    }
-
-    const countsTowardLimit =
-      value(item, "counts_toward_limit", true) !== false &&
-      value(item, "is_preinstalled", false) !== true;
-
-    if (countsTowardLimit && installedSlots >= 5) {
-      setNotice("LIMITE DE CINCO ESPAÇOS DE MELHORIAS ATINGIDO.");
-      return;
-    }
-
-    const cost = isWeapon ? 0 : numeric(value(item, "cost_scrap"));
-
-    if (
-      !value(item, "is_preinstalled", false) &&
-      numeric(stateSummary.scrapCount) < cost
-    ) {
-      setNotice("SUCATAS INSUFICIENTES.");
-      return;
-    }
-
-    if (!window.confirm(`INSTALAR ${name}? CUSTO: ${cost} SUCATAS.`)) return;
-
-    setBusy(true);
-    setNotice("");
-
-    try {
-      const { data: userData, error: userError } = await client.auth.getUser();
-      if (userError) throw userError;
-
-      const { error: insertError } = await client.from("van_upgrades").insert({
-        upgrade_code: code,
-        quantity: 1,
-        installed_at: new Date().toISOString(),
-        installed_by: userData.user?.id ?? null,
-        notes: ""
-      });
-
-      if (insertError) throw insertError;
-
-      if (cost > 0) {
-        const state = data.van_state[0];
-        if (!state) throw new Error("Registro da Van não encontrado.");
-
-        const { error: scrapError } = await client
-          .from("van_state")
-          .update({
-            scrap_count: numeric(value(state, "scrap_count")) - cost,
-            updated_at: new Date().toISOString(),
-            updated_by: userData.user?.id ?? null
-          })
-          .eq("id", state.id);
-
-        if (scrapError) throw scrapError;
-      }
-
-      setNotice(`"${name}" INSTALADA. ATUALIZE A PÁGINA PARA SINCRONIZAR.`);
-    } catch (error) {
-      setNotice(
-        error instanceof Error
-          ? `FALHA AO INSTALAR: ${error.message}`
-          : "FALHA AO INSTALAR A MELHORIA."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeUpgrade(item: VanRow) {
-    const client = supabase;
-    if (!client || busy || !isAdmin) return;
-
-    const code = String(value(item, "upgrade_code"));
-
-    if (code === ARMED_CODE) {
-      const installedWeapons = installedCodes.filter(
-        (installedCode) =>
-          MAIN_WEAPONS.includes(installedCode) ||
-          installedCode === SPIKED_ARMOR
-      );
-
-      if (installedWeapons.length > 0) {
-        setNotice(
-          "NÃO É POSSÍVEL REMOVER ARMADO ENQUANTO EXISTIR QUALQUER ARMA INSTALADA. REMOVA PRIMEIRO TODAS AS ARMAS."
-        );
-        return;
-      }
-    }
-
-    const catalogItem = catalog.find((entry) => value(entry, "code") === code);
-    const name = String(value(catalogItem ?? {}, "name", code));
-
-    if (!window.confirm(`REMOVER "${name}" DA VAN?`)) return;
-
-    setBusy(true);
-    setNotice("");
-
-    try {
-      const { error } = await client
-        .from("van_upgrades")
-        .delete()
-        .eq("id", item.id);
-
-      if (error) throw error;
-
-      setNotice(`"${name}" REMOVIDA. ATUALIZE A PÁGINA PARA SINCRONIZAR.`);
-    } catch (error) {
-      setNotice(
-        error instanceof Error
-          ? `FALHA AO REMOVER: ${error.message}`
-          : "FALHA AO REMOVER A MELHORIA."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function reviewRequest(request: VanRow, approve: boolean) {
-    const client = supabase;
-    if (!client || busy || !isAdmin) return;
-
-    const requestId = String(value(request, "id"));
-    const functionName = approve
-      ? "admin_approve_van_upgrade_request"
-      : "admin_reject_van_upgrade_request";
-
-    if (!window.confirm(approve ? "APROVAR E INSTALAR ESTA SOLICITAÇÃO?" : "REJEITAR ESTA SOLICITAÇÃO?")) {
-      return;
-    }
-
-    const note = window.prompt("OBSERVAÇÃO ADMINISTRATIVA (OPCIONAL):", "") ?? "";
-
-    setBusy(true);
-    setNotice("");
-
-    try {
-      const { data: result, error } = await client.rpc(functionName, {
-        p_request_id: requestId,
-        p_review_note: note.trim()
-      });
-
-      if (error) throw error;
-
-      setNotice(
-        result?.message ??
-          (approve ? "SOLICITAÇÃO APROVADA." : "SOLICITAÇÃO REJEITADA.")
-      );
-    } catch (error) {
-      setNotice(
-        error instanceof Error
-          ? `FALHA AO ANALISAR SOLICITAÇÃO: ${error.message}`
-          : "FALHA AO ANALISAR SOLICITAÇÃO."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function addInventoryItem() {
-    const client = supabase;
-    if (!client || busy) return;
-
-    const name = inventoryName.trim();
-    const quantity = Math.max(1, Math.floor(numeric(inventoryQuantity, 1)));
-
-    if (!name) {
-      setNotice("INFORME O NOME DO ITEM.");
-      return;
-    }
-
-    if (inventoryUsed + quantity > numeric(stateSummary.storageCapacity, 10)) {
-      setNotice("ESPAÇO INSUFICIENTE NO ARMAZÉM PRINCIPAL.");
-      return;
-    }
-
-    setBusy(true);
-    setNotice("");
-
-    try {
-      const { data: userData } = await client.auth.getUser();
-
-      const { error } = await client.from("van_inventory").insert({
-        name,
-        description: inventoryDescription.trim(),
-        item_type: "geral",
-        storage_area: "main",
-        spaces: 1,
-        quantity,
-        created_by: userData.user?.id ?? null,
-        updated_by: userData.user?.id ?? null
-      });
-
-      if (error) throw error;
-
-      setInventoryName("");
-      setInventoryDescription("");
-      setInventoryQuantity("1");
-      setNotice("ITEM ADICIONADO. ATUALIZE A PÁGINA PARA SINCRONIZAR.");
-    } catch (error) {
-      setNotice(
-        error instanceof Error
-          ? `FALHA AO ADICIONAR ITEM: ${error.message}`
-          : "FALHA AO ADICIONAR ITEM."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteInventoryItem(item: VanRow) {
-    const client = supabase;
-    if (!client || busy) return;
-
-    if (!window.confirm(`REMOVER "${text(value(item, "name"))}" DO INVENTÁRIO?`)) {
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { error } = await client
-        .from("van_inventory")
-        .delete()
-        .eq("id", item.id);
-
-      if (error) throw error;
-      setNotice("ITEM REMOVIDO. ATUALIZE A PÁGINA PARA SINCRONIZAR.");
-    } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "FALHA AO REMOVER ITEM."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function saveFood() {
-    const client = supabase;
-    if (!client || busy) return;
-
-    const payload = {
-      id: 1,
-      nutritive: Math.max(0, Math.floor(numeric(foodValues.nutritive))),
-      energetic: Math.max(0, Math.floor(numeric(foodValues.energetic))),
-      quick_meal: Math.max(0, Math.floor(numeric(foodValues.quick_meal))),
-      water: Math.max(0, Math.floor(numeric(foodValues.water))),
-      food_capacity: 6,
-      water_capacity: 6,
-      updated_at: new Date().toISOString()
-    };
-
-    if (
-      payload.nutritive + payload.energetic + payload.quick_meal >
-      payload.food_capacity
-    ) {
-      setNotice("O ESTOQUE DE ALIMENTOS ULTRAPASSA O LIMITE DE SEIS.");
-      return;
-    }
-
-    if (payload.water > payload.water_capacity) {
-      setNotice("O ESTOQUE DE ÁGUA ULTRAPASSA O LIMITE DE SEIS.");
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { data: userData } = await client.auth.getUser();
-
-      const { error } = await client.from("van_food").upsert({
-        ...payload,
-        updated_by: userData.user?.id ?? null
-      });
-
-      if (error) throw error;
-      setNotice("FRIGOBAR ATUALIZADO. ATUALIZE A PÁGINA PARA SINCRONIZAR.");
-    } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "FALHA AO SALVAR FRIGOBAR."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const pendingRequests = requests.filter(
-    (request) => value(request, "status") === "pending"
-  );
+  const activeSection = sections.find((section) => section.id === active);
+
+  const relatedTables: VanTableKey[] =
+    active === "upgrades"
+      ? ["van_upgrade_catalog", "van_upgrades", "van_upgrade_requests"]
+      : active === "requests"
+        ? ["van_upgrade_requests", "van_repairs"]
+        : active === "repairs"
+          ? ["van_repairs"]
+          : active === "inventory"
+            ? ["van_inventory"]
+            : active === "food"
+              ? ["van_food"]
+              : active === "defects"
+                ? ["van_defects"]
+                : active === "events"
+                  ? ["van_events"]
+                  : ["van_state"];
+
+  const hasLoadError = relatedTables.some((table) => Boolean(errors[table]));
+
+  const hasAdminAction = [
+    "upgrades",
+    "repairs",
+    "food",
+    "inventory"
+  ].includes(active);
 
   return (
-    <aside style={{ minWidth: 0, color: "#eee" }}>
-      <Panel title="ESTADO OPERACIONAL">
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(105px,1fr))",
-            gap: 8
-          }}
-        >
-          <Stat label="INTEGRIDADE" value={`${text(stateSummary.hp)} / ${text(stateSummary.hpMax)}`} />
-          <Stat label="COMBUSTÍVEL" value={`${text(stateSummary.fuel)}d6 / ${text(stateSummary.fuelMax)}d6`} />
-          <Stat label="DEFESA" value={text(stateSummary.defense)} />
-          <Stat label="RD" value={text(stateSummary.rd)} />
-          <Stat label="SUCATAS" value={`${text(stateSummary.scrapCount)} / ${text(stateSummary.scrapCapacity)}`} />
-          <Stat label="OCUPANTES" value={text(stateSummary.seatsMax)} />
-          <Stat label="ARMAZÉM" value={`${inventoryUsed} / ${text(stateSummary.storageCapacity)}`} />
-          <Stat label="MELHORIAS" value={`${installedSlots} / 5`} />
+    <aside className={styles.controls} aria-label="Informações e controles da van">
+      {/* MÉTRICAS SUPERIORES */}
+
+      <div className={styles.metrics}>
+        <div className={styles.metricMain}>
+          <span className={styles.metricLabel}>INTEGRIDADE</span>
+          <strong className={hpLow ? styles.metricDanger : styles.metricValue}>
+            {stateSummary.hp ?? "—"}
+            <small> / {stateSummary.hpMax ?? "—"} PV</small>
+          </strong>
+          <div className={styles.meter}>
+            <i
+              style={{
+                width: `${
+                  stateSummary.hp !== null && stateSummary.hpMax
+                    ? Math.max(0, Math.min(100, (stateSummary.hp / stateSummary.hpMax) * 100))
+                    : 0
+                }%`
+              }}
+            />
+          </div>
+          {hpLow && <span className={styles.warningText}>INTEGRIDADE NA METADE OU ABAIXO</span>}
         </div>
-      </Panel>
 
-      {selectedZone && (
-        <Panel title="SETOR SELECIONADO">
-          <p>{selectedZone}</p>
-          <small>
-            Os controles disponíveis para este setor aparecem nos painéis abaixo.
-          </small>
-        </Panel>
-      )}
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>COMBUSTÍVEL</span>
+          <strong>{stateSummary.fuel ?? "—"}<small> d6 / {stateSummary.fuelMax ?? "—"}d6</small></strong>
+        </div>
 
-      <nav
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 6,
-          marginTop: 18
-        }}
-      >
-        {tabs.map(([id, label]) => (
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>DEFESA FINAL</span>
+          <strong>{stateSummary.defense ?? "—"}</strong>
+          <small>BASE {stateSummary.defenseBase ?? "—"} + AGI {stateSummary.driverAgi ?? "—"} + MELHORIAS</small>
+        </div>
+
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>RESISTÊNCIA A DANO</span>
+          <strong>{stateSummary.rd ?? "—"}</strong>
+          <small>RD TOTAL DA VAN</small>
+        </div>
+
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>SUCATA</span>
+          <strong>{stateSummary.scrapCount ?? "—"}<small> / {stateSummary.scrapCapacity ?? "—"}</small></strong>
+          <small>CAPACIDADE TOTAL</small>
+        </div>
+
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>PASSAGEIROS</span>
+          <strong>{stateSummary.seatsMax ?? "—"}<small> ASSENTOS</small></strong>
+        </div>
+
+        <div className={styles.metric}>
+          <span className={styles.metricLabel}>ARMAZENAMENTO</span>
+          <strong>{stateSummary.storageCapacity ?? "—"}<small> ESPAÇOS</small></strong>
+        </div>
+      </div>
+
+      <div className={styles.roleLine}>
+        <span className={admin ? styles.adminBadge : styles.playerBadge}>
+          {admin
+            ? "ADMINISTRADOR"
+            : role === "operator"
+              ? "JOGADOR"
+              : "PAPEL NÃO CONFIRMADO"}
+        </span>
+        <span>VAN · SISTEMA OPERACIONAL</span>
+      </div>
+
+      {/* NAVEGAÇÃO */}
+
+      <nav className={styles.sectionNav} aria-label="Painéis da van">
+        {sections.map((section) => (
           <button
-            key={id}
+            key={section.id}
             type="button"
-            onClick={() => setActiveTab(id)}
-            style={{
-              padding: "10px 12px",
-              background: activeTab === id ? "#762323" : "rgba(255,255,255,.05)",
-              color: "#fff",
-              border: "1px solid rgba(255,255,255,.15)",
-              cursor: "pointer",
-              fontSize: 11,
-              fontWeight: 800
-            }}
+            className={active === section.id ? styles.sectionActive : styles.sectionButton}
+            onClick={() => setActive(section.id)}
           >
-            {label}
+            <section.icon size={14} />
+            <span>{section.title}</span>
           </button>
         ))}
       </nav>
 
-      {notice && (
-        <div
-          role="status"
-          style={{
-            border: "1px solid rgba(176,44,44,.7)",
-            padding: 12,
-            marginTop: 14,
-            background: "rgba(176,44,44,.1)",
-            overflowWrap: "anywhere"
-          }}
-        >
-          {notice}
-        </div>
-      )}
+      <div className={styles.detailArea}>
+        {selectedZone && (
+          <div className={styles.contextHeader}>
+            <span>SETOR INTERNO</span>
+            <strong>
+              {selectedZone === "driver"
+                ? "CABINE DO MOTORISTA"
+                : selectedZone === "passengers"
+                  ? "ÁREA DOS PASSAGEIROS"
+                  : selectedZone === "operations"
+                    ? "CENTRAL DE OPERAÇÕES"
+                    : selectedZone === "storage"
+                      ? "ARMAZENAMENTO"
+                      : "EQUIPAMENTOS"}
+            </strong>
 
-      {loading && <p>CARREGANDO DADOS DA VAN…</p>}
-
-      {activeTab === "melhorias" && (
-        <>
-          <Panel title="CATÁLOGO DE MELHORIAS">
-            <p style={{ opacity: .7 }}>
-              Melhorias instaladas: {installedSlots}/5 espaços. Armamentos
-              não ocupam espaços. Armado ocupa um espaço.
-            </p>
-
-            {errors.van_upgrade_catalog && (
-              <p role="alert">{errors.van_upgrade_catalog}</p>
-            )}
-
-            {catalog.map((item) => {
-              const code = String(value(item, "code"));
-              const name = String(value(item, "name", code));
-              const weapon = MAIN_WEAPONS.includes(code) || code === SPIKED_ARMOR;
-              const details = WEAPON_DETAILS[code];
-              const isInstalled = installedCodes.includes(code);
-              const pending = pendingCodes.includes(code);
-              const isMain = MAIN_WEAPONS.includes(code);
-              const isArmedItem = code === ARMED_CODE;
-
-              const blockedByArmed = weapon && !hasArmed;
-              const blockedByMainWeapon =
-                isMain && !!installedMainWeapon && installedMainWeapon !== code;
-              const blockedByArmor = code === SPIKED_ARMOR && installedSpikedArmor;
-
-              return (
-                <article
-                  key={code}
-                  style={{
-                    border: "1px solid rgba(255,255,255,.12)",
-                    padding: 14,
-                    marginTop: 12,
-                    background: "rgba(255,255,255,.025)"
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: 10,
-                      flexWrap: "wrap"
-                    }}
-                  >
-                    <strong>{name}</strong>
-                    <span style={{ color: isInstalled ? "#8acb91" : "#bbb" }}>
-                      {isInstalled ? "INSTALADA" : pending ? "SOLICITAÇÃO PENDENTE" : "DISPONÍVEL"}
-                    </span>
-                  </div>
-
-                  <p>{text(value(item, "description"))}</p>
-
-                  {details && (
-                    <div
-                      style={{
-                        border: "1px solid rgba(176,44,44,.35)",
-                        padding: 12,
-                        margin: "10px 0",
-                        background: "rgba(176,44,44,.06)"
-                      }}
-                    >
-                      <strong>INFORMAÇÕES DE COMBATE</strong>
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))",
-                          gap: 8,
-                          margin: "10px 0"
-                        }}
-                      >
-                        <Stat label="DANO" value={details.damage} />
-                        <Stat label="CRÍTICO" value={details.critical} />
-                        <Stat label="ALCANCE" value={details.range} />
-                        <Stat label="TIPO" value={details.damageType} />
-                        <Stat label="MUNIÇÃO" value={details.ammunition} />
-                      </div>
-                      <p>{details.description}</p>
-                    </div>
-                  )}
-
-                  <p>
-                    <strong>Custo:</strong>{" "}
-                    {weapon ? "0 sucatas" : `${numeric(value(item, "cost_scrap"))} sucatas`}
-                  </p>
-                  <p>
-                    <strong>Requisitos:</strong> {text(value(item, "requirements"))}
-                  </p>
-                  <p>
-                    <strong>Efeito:</strong> {text(value(item, "mechanical_effect"))}
-                  </p>
-
-                  {isArmedItem && (
-                    <p style={{ color: "#e4b86b" }}>
-                      Armado ocupa 1 dos 5 espaços e é obrigatório para instalar
-                      qualquer armamento.
-                    </p>
-                  )}
-
-                  {weapon && (
-                    <p style={{ color: "#e4b86b" }}>
-                      Armamento: não ocupa espaço de melhoria e não possui custo
-                      em sucatas. A instalação depende de Armado.
-                    </p>
-                  )}
-
-                  {!isInstalled && !isAdmin && (
-                    <Button
-                      disabled={
-                        busy ||
-                        pending ||
-                        blockedByArmed ||
-                        blockedByMainWeapon ||
-                        blockedByArmor
-                      }
-                      onClick={() => void requestUpgrade(item)}
-                    >
-                      {blockedByArmed
-                        ? "ARMADO NECESSÁRIO"
-                        : blockedByMainWeapon
-                          ? "TROQUE A ARMA ATUAL"
-                          : blockedByArmor
-                            ? "JÁ INSTALADA"
-                            : pending
-                              ? "SOLICITAÇÃO PENDENTE"
-                              : "SOLICITAR INSTALAÇÃO"}
-                    </Button>
-                  )}
-
-                  {!isInstalled && isAdmin && (
-                    <Button
-                      disabled={
-                        busy ||
-                        blockedByArmed ||
-                        blockedByMainWeapon ||
-                        blockedByArmor
-                      }
-                      onClick={() => void installAsAdmin(item)}
-                    >
-                      {blockedByArmed
-                        ? "INSTALE ARMADO PRIMEIRO"
-                        : blockedByMainWeapon
-                          ? "REMOVA A ARMA ATUAL PRIMEIRO"
-                          : "INSTALAR"}
-                    </Button>
-                  )}
-
-                  {isInstalled && isAdmin && (
-                    <Button
-                      danger
-                      disabled={busy}
-                      onClick={() => {
-                        const row = installed.find(
-                          (entry) => value(entry, "upgrade_code") === code
-                        );
-                        if (row) void removeUpgrade(row);
-                      }}
-                    >
-                      REMOVER
-                    </Button>
-                  )}
-                </article>
-              );
-            })}
-          </Panel>
-
-          <Panel title="MELHORIAS INSTALADAS">
-            {installed.length === 0 && <p>NENHUMA MELHORIA INSTALADA.</p>}
-
-            {installed.map((item) => {
-              const code = String(value(item, "upgrade_code"));
-              const catalogItem = catalog.find(
-                (entry) => value(entry, "code") === code
-              );
-
-              return (
-                <div
-                  key={String(value(item, "id", code))}
-                  style={{
-                    padding: 10,
-                    borderBottom: "1px solid rgba(255,255,255,.1)"
-                  }}
-                >
-                  <strong>{text(value(catalogItem ?? {}, "name", code))}</strong>
-                  <span style={{ opacity: .7, marginLeft: 8 }}>
-                    ×{text(value(item, "quantity", 1))}
-                  </span>
-                  {isAdmin && (
-                    <div style={{ marginTop: 8 }}>
-                      <Button danger disabled={busy} onClick={() => void removeUpgrade(item)}>
-                        REMOVER MELHORIA
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </Panel>
-
-          <Panel title={isAdmin ? "SOLICITAÇÕES DOS JOGADORES" : "MINHAS SOLICITAÇÕES"}>
-            {pendingRequests.length === 0 && <p>NENHUMA SOLICITAÇÃO PENDENTE.</p>}
-
-            {pendingRequests.map((request) => {
-              const code = String(value(request, "upgrade_code"));
-              const item = catalog.find((entry) => value(entry, "code") === code);
-
-              return (
-                <div
-                  key={String(value(request, "id"))}
-                  style={{
-                    padding: 12,
-                    borderBottom: "1px solid rgba(255,255,255,.1)"
-                  }}
-                >
-                  <strong>{text(value(item ?? {}, "name", code))}</strong>
-                  <p>Status: PENDENTE</p>
-
-                  {isAdmin && (
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <Button disabled={busy} onClick={() => void reviewRequest(request, true)}>
-                        APROVAR E INSTALAR
-                      </Button>
-                      <Button danger disabled={busy} onClick={() => void reviewRequest(request, false)}>
-                        REJEITAR
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </Panel>
-        </>
-      )}
-
-      {activeTab === "inventario" && (
-        <Panel title="ARMAZÉM PRINCIPAL">
-          <p>
-            Ocupação: {inventoryUsed}/{text(stateSummary.storageCapacity)} espaços.
-          </p>
-
-          <div style={{ display: "grid", gap: 8 }}>
-            <input
-              value={inventoryName}
-              onChange={(event) => setInventoryName(event.target.value)}
-              placeholder="Nome do item"
+            <ZoneInformation
+              zone={selectedZone}
+              summary={stateSummary}
+              events={data.van_events}
+              inventory={data.van_inventory}
+              food={data.van_food}
             />
-            <textarea
-              value={inventoryDescription}
-              onChange={(event) => setInventoryDescription(event.target.value)}
-              placeholder="Descrição do item"
-              rows={3}
-            />
-            <input
-              type="number"
-              min="1"
-              value={inventoryQuantity}
-              onChange={(event) => setInventoryQuantity(event.target.value)}
-              placeholder="Quantidade"
-            />
-            <Button disabled={busy} onClick={() => void addInventoryItem()}>
-              ADICIONAR ITEM
-            </Button>
           </div>
+        )}
 
-          {data.van_inventory.map((item) => (
-            <div
-              key={String(value(item, "id"))}
-              style={{
-                padding: 12,
-                borderBottom: "1px solid rgba(255,255,255,.1)"
-              }}
-            >
-              <strong>{text(value(item, "name"))}</strong>
-              <p>{text(value(item, "description"))}</p>
-              <small>
-                Quantidade: {text(value(item, "quantity", 1))} · Espaços por
-                unidade: {text(value(item, "spaces", 1))}
-              </small>
-              <div style={{ marginTop: 8 }}>
-                <Button danger disabled={busy} onClick={() => void deleteInventoryItem(item)}>
-                  REMOVER ITEM
-                </Button>
+        {activeSection && (
+          <section className={styles.detailSection}>
+            <div className={styles.detailHeading}>
+              <activeSection.icon size={16} />
+              <div>
+                <span className={styles.eyebrow}>CENTRAL DE OPERAÇÕES</span>
+                <h2>{activeSection.title}</h2>
               </div>
             </div>
-          ))}
-        </Panel>
-      )}
 
-      {activeTab === "frigobar" && (
-        <Panel title="FRIGOBAR">
-          <p>
-            Limite: seis unidades de alimentos e seis unidades de água.
-          </p>
+            {loading ? (
+              <p className={styles.emptyData}>CARREGANDO INFORMAÇÕES...</p>
+            ) : hasLoadError ? (
+              <FriendlyLoadError />
+            ) : (
+              <>
+                {active === "fuel" && (
+                  <FuelPanel summary={stateSummary} inventory={data.van_inventory} />
+                )}
 
-          {([
-            ["nutritive", "REFEIÇÕES NUTRITIVAS"],
-            ["energetic", "REFEIÇÕES ENERGÉTICAS"],
-            ["quick_meal", "REFEIÇÕES RÁPIDAS"],
-            ["water", "ÁGUA"]
-          ] as const).map(([key, label]) => (
-            <label
-              key={key}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                gap: 12,
-                margin: "12px 0"
-              }}
-            >
-              {label}
-              <input
-                type="number"
-                min="0"
-                max="6"
-                value={foodValues[key]}
-                onChange={(event) =>
-                  setFoodValues((current) => ({
-                    ...current,
-                    [key]: event.target.value
-                  }))
-                }
-                disabled={!isAdmin}
-                style={{ width: 80 }}
-              />
-            </label>
-          ))}
+                {active === "defects" && <DefectsPanel rows={data.van_defects} />}
 
-          {isAdmin ? (
-            <Button disabled={busy} onClick={() => void saveFood()}>
-              SALVAR FRIGOBAR
-            </Button>
-          ) : (
-            <p>Os jogadores podem consultar o estoque. Alterações são administrativas.</p>
-          )}
+                {active === "upgrades" && (
+                  <UpgradeCatalog
+                    catalog={data.van_upgrade_catalog}
+                    installed={data.van_upgrades}
+                    requests={[
+                      ...data.van_upgrade_requests,
+                      ...submittedCodes.map((code) => ({
+                        upgrade_code: code,
+                        status: "pending"
+                      }))
+                    ]}
+                    role={role}
+                    onNotice={setNotice}
+                    onSubmitted={(code) => {
+                      setSubmittedCodes((previous) =>
+                        previous.includes(code) ? previous : [...previous, code]
+                      );
+                    }}
+                  />
+                )}
 
-          <p>
-            <strong>Nutritiva:</strong> dormir no interlúdio aumenta a recuperação
-            de PV em uma vez; confortável/dobrada torna a recuperação triplicada.
-          </p>
-          <p>
-            <strong>Energética:</strong> dormir aumenta a recuperação de PE em
-            uma vez; confortável/dobrada torna a recuperação triplicada.
-          </p>
-          <p>
-            <strong>Rápida:</strong> revisar um caso no interlúdio concede +5 no
-            teste de perícia.
-          </p>
-        </Panel>
-      )}
+                {active === "inventory" && <InventoryPanel rows={data.van_inventory} />}
 
-      {activeTab === "reparos" && (
-        <Panel title="REPAROS E SOLICITAÇÕES">
-          {data.van_repairs.length === 0 && <p>NENHUM REPARO REGISTRADO.</p>}
+                {active === "food" && <FoodPanel rows={data.van_food} />}
 
-          {data.van_repairs.map((repair) => (
-            <div
-              key={String(value(repair, "id"))}
-              style={{
-                padding: 12,
-                borderBottom: "1px solid rgba(255,255,255,.1)"
-              }}
-            >
-              <strong>{text(value(repair, "repair_type"))}</strong>
-              <p>Status: {text(value(repair, "status"))}</p>
-              <p>Custo: {text(value(repair, "scrap_cost"))} sucatas</p>
-              <p>PV: {text(value(repair, "hp_amount"))}</p>
-              <p>Observação: {text(value(repair, "review_note"))}</p>
-            </div>
-          ))}
+                {active === "repairs" && <RepairsPanel rows={data.van_repairs} />}
 
-          <p>
-            Reparos estruturais e alterações de defeitos permanecem sob controle
-            administrativo.
-          </p>
-        </Panel>
-      )}
+                {active === "requests" && (
+                  <RequestsPanel
+                    upgradeRequests={data.van_upgrade_requests}
+                    repairs={data.van_repairs}
+                    catalog={data.van_upgrade_catalog}
+                  />
+                )}
 
-      {activeTab === "historico" && (
-        <Panel title="HISTÓRICO DA VAN">
-          {data.van_events.length === 0 && <p>NENHUM EVENTO REGISTRADO.</p>}
+                {active === "events" && <EventsPanel rows={data.van_events} />}
+              </>
+            )}
 
-          {data.van_events.map((event) => (
-            <div
-              key={String(value(event, "id"))}
-              style={{
-                padding: 12,
-                borderBottom: "1px solid rgba(255,255,255,.1)"
-              }}
-            >
-              <strong>{text(value(event, "event_type"))}</strong>
-              <p>{text(value(event, "description"))}</p>
-              <small>{text(value(event, "created_at"))}</small>
-            </div>
-          ))}
-        </Panel>
-      )}
+            {activeSection.note && (
+              <p className={styles.policyNote}>{activeSection.note}</p>
+            )}
+
+            {hasAdminAction && (
+              <div className={styles.blockedActions}>
+                {admin ? (
+                  <button
+                    type="button"
+                    onClick={openAdminPanel}
+                    title="Abrir controle administrativo da Van"
+                  >
+                    CONTROLE ADMINISTRATIVO
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title="Acesso restrito ao administrador."
+                  >
+                    SOLICITAR / GERENCIAR
+                  </button>
+                )}
+                <span>
+                  {admin
+                    ? "ACESSO AO PAINEL ADMINISTRATIVO"
+                    : "GERENCIAMENTO RESTRITO AO MESTRE"}
+                </span>
+              </div>
+            )}
+          </section>
+        )}
+
+        {notice && (
+          <div className={styles.inlineNotice} role="status">
+            {notice}
+          </div>
+        )}
+      </div>
     </aside>
   );
 }
