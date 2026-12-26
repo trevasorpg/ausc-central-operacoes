@@ -71,6 +71,23 @@ const PERMANENT_UPGRADES = [
   "reclining_seats"
 ];
 
+const WEAPON_CODES = [
+  "weapon_metralhadora",
+  "weapon_m134",
+  "weapon_missile_launcher",
+  "weapon_spiked_armor",
+  "weapon_flamethrower",
+  "weapon_snowplow"
+] as const;
+
+const MAIN_WEAPON_CODES = [
+  "weapon_metralhadora",
+  "weapon_m134",
+  "weapon_missile_launcher",
+  "weapon_flamethrower",
+  "weapon_snowplow"
+] as const;
+
 const DEFECTS: DefectDefinition[] = [
   {
     code: "perda_total",
@@ -831,6 +848,14 @@ export default function VanAdminPage() {
 
         if (foodError) throw foodError;
 
+        // A proteção do banco exige remover todos os armamentos antes de Armado.
+        const { error: weaponsError } = await client
+          .from("van_upgrades")
+          .delete()
+          .in("upgrade_code", [...WEAPON_CODES]);
+
+        if (weaponsError) throw weaponsError;
+
         const { error: upgradesError } = await client
           .from("van_upgrades")
           .delete()
@@ -1198,6 +1223,26 @@ export default function VanAdminPage() {
     );
 
     const maximum = Math.max(1, numberValue(item.max_acquisitions, 1));
+    const installedCodes = records.van_upgrades
+      .filter((upgrade) => numberValue(upgrade.quantity, 1) > 0)
+      .map((upgrade) => String(upgrade.upgrade_code));
+    const isWeapon = (WEAPON_CODES as readonly string[]).includes(code);
+    const isMainWeapon = (MAIN_WEAPON_CODES as readonly string[]).includes(code);
+
+    if (isWeapon && !installedCodes.includes("armed")) {
+      setNotice("É NECESSÁRIO INSTALAR ARMADO ANTES DE QUALQUER ARMAMENTO.");
+      return;
+    }
+
+    if (
+      isMainWeapon &&
+      installedCodes.some((installedCode) =>
+        (MAIN_WEAPON_CODES as readonly string[]).includes(installedCode)
+      )
+    ) {
+      setNotice("A VAN JÁ POSSUI UMA ARMA PRINCIPAL. REMOVA-A ANTES DE INSTALAR OUTRA.");
+      return;
+    }
 
     if (currentQuantity >= maximum) {
       setNotice("ESSA MELHORIA JÁ ATINGIU O LIMITE DE AQUISIÇÕES.");
@@ -1305,6 +1350,18 @@ export default function VanAdminPage() {
     );
 
     const name = String(catalog?.name ?? upgrade.upgrade_code);
+
+    if (
+      upgrade.upgrade_code === "armed" &&
+      records.van_upgrades.some(
+        (installedItem) =>
+          (WEAPON_CODES as readonly string[]).includes(String(installedItem.upgrade_code)) &&
+          numberValue(installedItem.quantity, 1) > 0
+      )
+    ) {
+      setNotice("REMOVA PRIMEIRO TODAS AS ARMAS, INCLUSIVE A COURAÇA DE ESPINHOS, PARA REMOVER ARMADO.");
+      return;
+    }
 
     if (
       !window.confirm(
@@ -2477,6 +2534,18 @@ export default function VanAdminPage() {
                 countsTowardLimit && installedUpgradeCount >= 5;
 
               const cost = numberValue(item.cost_scrap);
+              const isWeapon = (WEAPON_CODES as readonly string[]).includes(String(item.code));
+              const isMainWeapon = (MAIN_WEAPON_CODES as readonly string[]).includes(String(item.code));
+              const hasArmed = records.van_upgrades.some(
+                (entry) => entry.upgrade_code === "armed" && numberValue(entry.quantity, 1) > 0
+              );
+              const hasMainWeapon = records.van_upgrades.some(
+                (entry) =>
+                  (MAIN_WEAPON_CODES as readonly string[]).includes(String(entry.upgrade_code)) &&
+                  numberValue(entry.quantity, 1) > 0
+              );
+              const weaponBlocked = isWeapon && !hasArmed;
+              const mainWeaponBlocked = isMainWeapon && hasMainWeapon;
 
               const insufficientScrap =
                 !item.is_preinstalled &&
@@ -2487,6 +2556,17 @@ export default function VanAdminPage() {
                   <h2>{String(item.name)}</h2>
 
                   <p>{String(item.description ?? "")}</p>
+
+                  {item.mechanical_effect && (
+                    <p style={{ whiteSpace: "pre-wrap", borderLeft: "2px solid #b02c2c", paddingLeft: 10 }}>
+                      <strong>DADOS DE COMBATE / EFEITO:</strong><br />
+                      {String(item.mechanical_effect)}
+                    </p>
+                  )}
+
+                  {item.requirements && (
+                    <p><strong>REQUISITOS:</strong> {String(item.requirements)}</p>
+                  )}
 
                   <p>
                     <strong>CUSTO:</strong>{" "}
@@ -2504,7 +2584,9 @@ export default function VanAdminPage() {
                       isDestroyed ||
                       limitReached ||
                       generalLimitReached ||
-                      insufficientScrap
+                      insufficientScrap ||
+                      weaponBlocked ||
+                      mainWeaponBlocked
                     }
                     onClick={() => void installUpgrade(item)}
                     style={{ marginTop: 12 }}
@@ -2515,7 +2597,11 @@ export default function VanAdminPage() {
                         ? "LIMITE DE CINCO ATINGIDO"
                         : insufficientScrap
                           ? "SUCATAS INSUFICIENTES"
-                          : "INSTALAR MELHORIA"}
+                          : weaponBlocked
+                            ? "REQUER ARMADO"
+                            : mainWeaponBlocked
+                              ? "REMOVA A ARMA PRINCIPAL ATUAL"
+                              : "INSTALAR MELHORIA"}
                   </button>
                 </article>
               );
