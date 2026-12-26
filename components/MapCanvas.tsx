@@ -236,7 +236,11 @@ const GeographyLayer = memo(function GeographyLayer({
     <Geographies geography={GEO_URL}>
       {({ geographies }: { geographies: any[] }) =>
         geographies.map((geo: any) => {
-          const stateName = geo.properties?.name ?? "";
+          const originalStateName = geo.properties?.name ?? "";
+const stateName =
+  originalStateName === "New Mexico"
+    ? "México"
+    : originalStateName;
           const centroid = geoCentroid(geo) as [number, number];
           const labelPoint = projection(centroid);
 
