@@ -1,6 +1,4 @@
-/* SUBSTITUA A FUNÇÃO UpgradeCatalog ATUAL POR ESTE BLOCO.
-   Os tipos Upgrade, InstalledUpgrade e UpgradeRequest já existem no arquivo.
-*/
+
 function UpgradeCatalog({
   catalog,
   installed,
