@@ -271,7 +271,6 @@ export default function VanAdminPage() {
   const [damageAmount, setDamageAmount] = useState("0");
   const [form, setForm] = useState<ConditionForm>(EMPTY_FORM);
 
-  // Formulários administrativos.
   const [catalogForm, setCatalogForm] = useState({
     code: "",
     name: "",
@@ -405,6 +404,7 @@ export default function VanAdminPage() {
     }
   }, []);
 
+  // CORREÇÃO DO ERRO DE CLIENT POSSIVELMENTE NULO.
   useEffect(() => {
     const client = supabase;
 
@@ -414,12 +414,14 @@ export default function VanAdminPage() {
       return;
     }
 
+    const db: SupabaseClient = client;
+
     let cancelled = false;
 
     async function initialize() {
       try {
         const { data: userData, error: userError } =
-          await client.auth.getUser();
+          await db.auth.getUser();
 
         if (cancelled) return;
 
@@ -429,7 +431,7 @@ export default function VanAdminPage() {
         }
 
         const { data: role, error: roleError } =
-          await client.rpc("current_user_role");
+          await db.rpc("current_user_role");
 
         if (cancelled) return;
 
@@ -459,8 +461,10 @@ export default function VanAdminPage() {
 
     const {
       data: { subscription }
-    } = client.auth.onAuthStateChange((_event, session) => {
-      if (!session) router.replace("/login");
+    } = db.auth.onAuthStateChange((_event, session) => {
+      if (!session) {
+        router.replace("/login");
+      }
     });
 
     return () => {
@@ -497,11 +501,12 @@ export default function VanAdminPage() {
     description: string,
     eventData: Row = {}
   ) {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
 
-    const { data } = await supabase.auth.getUser();
+    const { data } = await client.auth.getUser();
 
-    return supabase.from("van_events").insert({
+    return client.from("van_events").insert({
       event_type: eventType,
       description,
       event_data: eventData,
@@ -513,7 +518,9 @@ export default function VanAdminPage() {
     overrides: Partial<ConditionForm> = {},
     successMessage = "CONDIÇÃO DA VAN ATUALIZADA."
   ) {
-    if (!supabase || !stateRecord) {
+    const client = supabase;
+
+    if (!client || !stateRecord) {
       setNotice("NÃO FOI ENCONTRADO O REGISTRO DA VAN.");
       return;
     }
@@ -552,7 +559,7 @@ export default function VanAdminPage() {
     setNotice("");
 
     try {
-      const { error } = await supabase
+      const { error } = await client
         .from("van_state")
         .update({
           ...payload,
@@ -603,16 +610,17 @@ export default function VanAdminPage() {
     defect: DefectDefinition,
     action: "add" | "remove"
   ) {
-    if (!supabase || isDestroyed || saving) return;
+    const client = supabase;
+    if (!client || isDestroyed || saving) return;
 
     setSaving(true);
     setNotice("");
 
     try {
-      const { data: userData } = await supabase.auth.getUser();
+      const { data: userData } = await client.auth.getUser();
       const actorId = userData.user?.id ?? null;
 
-      const { data: existing, error: selectError } = await supabase
+      const { data: existing, error: selectError } = await client
         .from("van_defects")
         .select("*")
         .eq("defect_code", defect.code)
@@ -637,14 +645,14 @@ export default function VanAdminPage() {
       const next = action === "add" ? current + 1 : current - 1;
 
       if (next === 0 && existing) {
-        const { error } = await supabase
+        const { error } = await client
           .from("van_defects")
           .delete()
           .eq("id", existing.id);
 
         if (error) throw error;
       } else if (existing) {
-        const { error } = await supabase
+        const { error } = await client
           .from("van_defects")
           .update({
             quantity: next,
@@ -655,7 +663,7 @@ export default function VanAdminPage() {
 
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("van_defects").insert({
+        const { error } = await client.from("van_defects").insert({
           defect_code: defect.code,
           defect_name: defect.name,
           quantity: next,
@@ -698,7 +706,8 @@ export default function VanAdminPage() {
   }
 
   async function applyDamage() {
-    if (!supabase || !stateRecord || isDestroyed) return;
+    const client = supabase;
+    if (!client || !stateRecord || isDestroyed) return;
 
     const damage = Math.floor(numberValue(damageAmount));
 
@@ -725,14 +734,14 @@ export default function VanAdminPage() {
     setNotice("");
 
     try {
-      const { data: userData } = await supabase.auth.getUser();
+      const { data: userData } = await client.auth.getUser();
       const actorId = userData.user?.id ?? null;
 
       let explosion = false;
       let defectMessage = "";
 
       if (selectedDefect) {
-        const { data: existing, error } = await supabase
+        const { data: existing, error } = await client
           .from("van_defects")
           .select("*")
           .eq("defect_code", selectedDefect.code)
@@ -752,7 +761,7 @@ export default function VanAdminPage() {
           defectMessage =
             "QUARTA OCORRÊNCIA DE TANQUE FURADO: EXPLOSÃO COMPLETA DA VAN.";
         } else if (!existing) {
-          const { error: insertError } = await supabase
+          const { error: insertError } = await client
             .from("van_defects")
             .insert({
               defect_code: selectedDefect.code,
@@ -773,7 +782,7 @@ export default function VanAdminPage() {
         ) {
           const next = currentQuantity + 1;
 
-          const { error: updateError } = await supabase
+          const { error: updateError } = await client
             .from("van_defects")
             .update({
               quantity: next,
@@ -793,14 +802,14 @@ export default function VanAdminPage() {
       }
 
       if (explosion) {
-        const { error: inventoryError } = await supabase
+        const { error: inventoryError } = await client
           .from("van_inventory")
           .delete()
           .gte("spaces", 0);
 
         if (inventoryError) throw inventoryError;
 
-        const { error: foodError } = await supabase
+        const { error: foodError } = await client
           .from("van_food")
           .update({
             nutritive: 0,
@@ -814,7 +823,7 @@ export default function VanAdminPage() {
 
         if (foodError) throw foodError;
 
-        const { error: upgradesError } = await supabase
+        const { error: upgradesError } = await client
           .from("van_upgrades")
           .delete()
           .not(
@@ -826,7 +835,7 @@ export default function VanAdminPage() {
         if (upgradesError) throw upgradesError;
       }
 
-      const { error: stateError } = await supabase
+      const { error: stateError } = await client
         .from("van_state")
         .update({
           hp_current: explosion ? 0 : newHp,
@@ -899,7 +908,8 @@ export default function VanAdminPage() {
   }
 
   async function replaceDestroyedVan() {
-    if (!supabase || !isDestroyed) return;
+    const client = supabase;
+    if (!client || !isDestroyed) return;
 
     const confirmed = window.confirm(
       "INTRODUZIR UMA NOVA VAN? OS DADOS DA VAN DESTRUÍDA NÃO SERÃO RECUPERADOS. SOMENTE COMPUTADOR, FRIGOBAR E BANCOS RECLINÁVEIS SERÃO PRESERVADOS."
@@ -911,7 +921,7 @@ export default function VanAdminPage() {
     setNotice("");
 
     try {
-      const { data, error } = await supabase.rpc(
+      const { data, error } = await client.rpc(
         "admin_replace_destroyed_van"
       );
 
@@ -937,7 +947,8 @@ export default function VanAdminPage() {
     requestId: string,
     action: "approve" | "reject"
   ) {
-    if (!supabase || reviewingRequest || saving) return;
+    const client = supabase;
+    if (!client || reviewingRequest || saving) return;
 
     const label = action === "approve" ? "APROVAR E INSTALAR" : "REJEITAR";
 
@@ -955,7 +966,7 @@ export default function VanAdminPage() {
           ? "admin_approve_van_upgrade_request"
           : "admin_reject_van_upgrade_request";
 
-      const { data, error } = await supabase.rpc(functionName, {
+      const { data, error } = await client.rpc(functionName, {
         p_request_id: requestId,
         p_review_note: reviewNote.trim()
       });
@@ -982,10 +993,6 @@ export default function VanAdminPage() {
       setReviewingRequest(null);
     }
   }
-
-  // ============================================================
-  // CATÁLOGO DE MELHORIAS
-  // ============================================================
 
   function resetCatalogForm() {
     setCatalogForm({
@@ -1023,7 +1030,8 @@ export default function VanAdminPage() {
   }
 
   async function saveCatalogItem() {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
 
     const code = catalogForm.code.trim();
     const name = catalogForm.name.trim();
@@ -1061,7 +1069,7 @@ export default function VanAdminPage() {
 
     try {
       if (editingCatalogCode) {
-        const { error } = await supabase
+        const { error } = await client
           .from("van_upgrade_catalog")
           .update(payload)
           .eq("code", editingCatalogCode);
@@ -1076,7 +1084,7 @@ export default function VanAdminPage() {
 
         setNotice("MELHORIA ATUALIZADA NO CATÁLOGO.");
       } else {
-        const { error } = await supabase
+        const { error } = await client
           .from("van_upgrade_catalog")
           .insert(payload);
 
@@ -1106,7 +1114,8 @@ export default function VanAdminPage() {
   }
 
   async function deleteCatalogItem(item: Row) {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
 
     const code = String(item.code);
 
@@ -1137,7 +1146,7 @@ export default function VanAdminPage() {
     setSaving(true);
 
     try {
-      const { error } = await supabase
+      const { error } = await client
         .from("van_upgrade_catalog")
         .delete()
         .eq("code", code);
@@ -1164,12 +1173,9 @@ export default function VanAdminPage() {
     }
   }
 
-  // ============================================================
-  // MELHORIAS INSTALADAS
-  // ============================================================
-
   async function installUpgrade(item: Row) {
-    if (!supabase || isDestroyed || saving) return;
+    const client = supabase;
+    if (!client || isDestroyed || saving) return;
 
     const code = String(item.code);
     const name = String(item.name ?? code);
@@ -1222,12 +1228,12 @@ export default function VanAdminPage() {
     setNotice("");
 
     try {
-      const { data: userData } = await supabase.auth.getUser();
+      const { data: userData } = await client.auth.getUser();
 
       if (currentQuantity > 0) {
         const existing = installed[0];
 
-        const { error } = await supabase
+        const { error } = await client
           .from("van_upgrades")
           .update({
             quantity: currentQuantity + 1,
@@ -1238,7 +1244,7 @@ export default function VanAdminPage() {
 
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("van_upgrades").insert({
+        const { error } = await client.from("van_upgrades").insert({
           upgrade_code: code,
           quantity: 1,
           installed_at: new Date().toISOString(),
@@ -1250,7 +1256,7 @@ export default function VanAdminPage() {
       }
 
       if (!item.is_preinstalled && cost > 0 && stateRecord) {
-        const { error } = await supabase
+        const { error } = await client
           .from("van_state")
           .update({
             scrap_count: numberValue(stateRecord.scrap_count) - cost,
@@ -1283,7 +1289,8 @@ export default function VanAdminPage() {
   }
 
   async function removeInstalledUpgrade(upgrade: Row) {
-    if (!supabase || saving) return;
+    const client = supabase;
+    if (!client || saving) return;
 
     const catalog = records.van_upgrade_catalog.find(
       (item) => item.code === upgrade.upgrade_code
@@ -1302,7 +1309,7 @@ export default function VanAdminPage() {
     setSaving(true);
 
     try {
-      const { error } = await supabase
+      const { error } = await client
         .from("van_upgrades")
         .delete()
         .eq("id", upgrade.id);
@@ -1328,10 +1335,6 @@ export default function VanAdminPage() {
       setSaving(false);
     }
   }
-
-  // ============================================================
-  // INVENTÁRIO
-  // ============================================================
 
   function resetInventoryForm() {
     setInventoryForm({
@@ -1363,7 +1366,8 @@ export default function VanAdminPage() {
   }
 
   async function saveInventoryItem() {
-    if (!supabase || isDestroyed) return;
+    const client = supabase;
+    if (!client || isDestroyed) return;
 
     const name = inventoryForm.name.trim();
 
@@ -1409,10 +1413,10 @@ export default function VanAdminPage() {
     setNotice("");
 
     try {
-      const { data: userData } = await supabase.auth.getUser();
+      const { data: userData } = await client.auth.getUser();
 
       if (editingInventoryId) {
-        const { error } = await supabase
+        const { error } = await client
           .from("van_inventory")
           .update({
             ...payload,
@@ -1431,7 +1435,7 @@ export default function VanAdminPage() {
 
         setNotice("ITEM DO INVENTÁRIO ATUALIZADO.");
       } else {
-        const { error } = await supabase.from("van_inventory").insert({
+        const { error } = await client.from("van_inventory").insert({
           ...payload,
           created_by: userData.user?.id ?? null,
           updated_by: userData.user?.id ?? null
@@ -1463,7 +1467,8 @@ export default function VanAdminPage() {
   }
 
   async function deleteInventoryItem(item: Row) {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
 
     if (
       !window.confirm(
@@ -1476,7 +1481,7 @@ export default function VanAdminPage() {
     setSaving(true);
 
     try {
-      const { error } = await supabase
+      const { error } = await client
         .from("van_inventory")
         .delete()
         .eq("id", item.id);
@@ -1503,12 +1508,9 @@ export default function VanAdminPage() {
     }
   }
 
-  // ============================================================
-  // FRIGOBAR
-  // ============================================================
-
   async function saveFood() {
-    if (!supabase || isDestroyed) return;
+    const client = supabase;
+    if (!client || isDestroyed) return;
 
     const payload = {
       nutritive: Math.max(0, Math.floor(numberValue(foodForm.nutritive))),
@@ -1543,9 +1545,9 @@ export default function VanAdminPage() {
     setNotice("");
 
     try {
-      const { data: userData } = await supabase.auth.getUser();
+      const { data: userData } = await client.auth.getUser();
 
-      const { error } = await supabase
+      const { error } = await client
         .from("van_food")
         .upsert({
           id: 1,
@@ -1575,12 +1577,9 @@ export default function VanAdminPage() {
     }
   }
 
-  // ============================================================
-  // REPAROS
-  // ============================================================
-
   async function reviewRepair(repair: Row, action: "approved" | "rejected") {
-    if (!supabase || saving) return;
+    const client = supabase;
+    if (!client || saving) return;
 
     const label = action === "approved" ? "APROVAR" : "REJEITAR";
 
@@ -1598,9 +1597,9 @@ export default function VanAdminPage() {
     setNotice("");
 
     try {
-      const { data: userData } = await supabase.auth.getUser();
+      const { data: userData } = await client.auth.getUser();
 
-      const { error } = await supabase
+      const { error } = await client
         .from("van_repairs")
         .update({
           status: action,
@@ -1715,10 +1714,6 @@ export default function VanAdminPage() {
           </button>
         ))}
       </div>
-
-      {/* ====================================================== */}
-      {/* CONDIÇÃO DA VAN */}
-      {/* ====================================================== */}
 
       {active === "van_state" && (
         <div style={{ marginTop: 35 }}>
@@ -1976,10 +1971,6 @@ export default function VanAdminPage() {
         </div>
       )}
 
-      {/* ====================================================== */}
-      {/* DEFEITOS */}
-      {/* ====================================================== */}
-
       {active === "van_defects" && (
         <div style={{ marginTop: 35 }}>
           <SectionTitle
@@ -2118,10 +2109,6 @@ export default function VanAdminPage() {
           </div>
         </div>
       )}
-
-      {/* ====================================================== */}
-      {/* CATÁLOGO DE MELHORIAS */}
-      {/* ====================================================== */}
 
       {active === "van_upgrade_catalog" && (
         <div style={{ marginTop: 35 }}>
@@ -2387,10 +2374,6 @@ export default function VanAdminPage() {
         </div>
       )}
 
-      {/* ====================================================== */}
-      {/* MELHORIAS INSTALADAS */}
-      {/* ====================================================== */}
-
       {active === "van_upgrades" && (
         <div style={{ marginTop: 35 }}>
           <SectionTitle
@@ -2551,10 +2534,6 @@ export default function VanAdminPage() {
           )}
         </div>
       )}
-
-      {/* ====================================================== */}
-      {/* SOLICITAÇÕES */}
-      {/* ====================================================== */}
 
       {active === "van_upgrade_requests" && (
         <div style={{ marginTop: 35 }}>
@@ -2727,10 +2706,6 @@ export default function VanAdminPage() {
           )}
         </div>
       )}
-
-      {/* ====================================================== */}
-      {/* INVENTÁRIO */}
-      {/* ====================================================== */}
 
       {active === "van_inventory" && (
         <div style={{ marginTop: 35 }}>
@@ -2957,10 +2932,6 @@ export default function VanAdminPage() {
         </div>
       )}
 
-      {/* ====================================================== */}
-      {/* FRIGOBAR */}
-      {/* ====================================================== */}
-
       {active === "van_food" && (
         <div style={{ marginTop: 35 }}>
           <SectionTitle
@@ -3086,10 +3057,6 @@ export default function VanAdminPage() {
           </div>
         </div>
       )}
-
-      {/* ====================================================== */}
-      {/* REPAROS */}
-      {/* ====================================================== */}
 
       {active === "van_repairs" && (
         <div style={{ marginTop: 35 }}>
@@ -3266,10 +3233,6 @@ export default function VanAdminPage() {
           </div>
         </div>
       )}
-
-      {/* ====================================================== */}
-      {/* HISTÓRICO */}
-      {/* ====================================================== */}
 
       {active === "van_events" && (
         <div style={{ marginTop: 35 }}>
