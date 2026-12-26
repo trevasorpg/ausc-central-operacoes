@@ -8,14 +8,18 @@ import {
   AlertTriangle,
   Boxes,
   Check,
-  ChevronDown,
+  CheckCircle2,
   Fuel,
+  Lock,
   Shield,
   Utensils,
   Wrench,
   Send,
-  Lock,
-  CheckCircle2
+  Clock3,
+  Package,
+  Droplets,
+  Gauge,
+  CalendarDays
 } from "lucide-react";
 
 import type {
@@ -59,6 +63,7 @@ type StateSummary = {
 type Upgrade = VanRow & {
   code?: string;
   name?: string;
+  category?: string;
   cost_scrap?: number;
   description?: string;
   mechanical_effect?: string;
@@ -77,6 +82,51 @@ type UpgradeRequest = VanRow & {
   upgrade_code?: string;
   status?: string;
   request_note?: string;
+  created_at?: string;
+};
+
+type Defect = VanRow & {
+  defect_code?: string;
+  defect_name?: string;
+  quantity?: number;
+  max_quantity?: number;
+  description?: string;
+};
+
+type InventoryItem = VanRow & {
+  name?: string;
+  item_type?: string;
+  storage_area?: string;
+  spaces?: number;
+  category?: string;
+  description?: string;
+  quantity?: number;
+};
+
+type FoodStock = VanRow & {
+  nutritive?: number;
+  energetic?: number;
+  quick_meal?: number;
+  water?: number;
+  food_capacity?: number;
+  water_capacity?: number;
+};
+
+type Repair = VanRow & {
+  repair_type?: string;
+  hp_amount?: number;
+  scrap_cost?: number;
+  status?: string;
+  request_note?: string;
+  review_note?: string;
+  created_at?: string;
+  reviewed_at?: string;
+};
+
+type VanEvent = VanRow & {
+  event_type?: string;
+  description?: string;
+  created_at?: string;
 };
 
 const sections: {
@@ -87,17 +137,10 @@ const sections: {
   note?: string;
 }[] = [
   {
-    id: "condition",
-    title: "CONDIÇÃO",
-    table: "van_state",
-    icon: Shield
-  },
-  {
     id: "fuel",
     title: "COMBUSTÍVEL",
     table: "van_state",
-    icon: Fuel,
-    note: "A cobrança por viagem não é executada nesta interface."
+    icon: Fuel
   },
   {
     id: "defects",
@@ -110,28 +153,25 @@ const sections: {
     title: "MELHORIAS",
     table: "van_upgrade_catalog",
     icon: Wrench,
-    note: "Solicite melhorias para a Van. A instalação depende de aprovação administrativa."
+    note: "A instalação das melhorias depende de aprovação administrativa."
   },
   {
     id: "inventory",
     title: "INVENTÁRIO",
     table: "van_inventory",
-    icon: Boxes,
-    note: "Alterações dependem de validação atômica de capacidade e RLS."
+    icon: Boxes
   },
   {
     id: "food",
     title: "FRIGOBAR",
     table: "van_food",
-    icon: Utensils,
-    note: "Consumo e reposição não são enviados sem autorização RLS confirmada."
+    icon: Utensils
   },
   {
     id: "repairs",
     title: "REPAROS",
     table: "van_repairs",
-    icon: Wrench,
-    note: "Execução bloqueada até existir operação transacional confirmada."
+    icon: Wrench
   },
   {
     id: "requests",
@@ -147,90 +187,223 @@ const sections: {
   }
 ];
 
-function readable(value: unknown): string {
+function textValue(value: unknown, fallback = ""): string {
   if (
     value === null ||
     value === undefined ||
     value === ""
   ) {
-    return "—";
+    return fallback;
+  }
+
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (typeof value === "number") {
+    return String(value);
   }
 
   if (typeof value === "boolean") {
-    return value ? "SIM" : "NÃO";
+    return value ? "Sim" : "Não";
   }
 
-  if (typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "[DADO INDISPONÍVEL]";
-    }
-  }
-
-  return String(value);
+  return fallback;
 }
 
-function rowLabel(row: VanRow, index: number): string {
-  const preferred = [
-    "defect_name",
-    "item_name",
-    "name",
-    "title",
-    "event_type",
-    "id"
-  ];
+function numberValue(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
 
-  for (const key of preferred) {
-    if (
-      row[key] !== null &&
-      row[key] !== undefined &&
-      row[key] !== ""
-    ) {
-      return String(row[key]);
-    }
-  }
-
-  return `REGISTRO ${String(index + 1).padStart(2, "0")}`;
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function RecordList({ rows }: { rows: VanRow[] }) {
-  if (!rows.length) {
-    return (
-      <p className={styles.emptyData}>
-        NENHUM REGISTRO RETORNADO.
-      </p>
-    );
+function humanize(value: unknown, fallback: string): string {
+  const raw = textValue(value, fallback);
+
+  return raw
+    .replaceAll("_", " ")
+    .replaceAll("-", " ")
+    .toLocaleLowerCase("pt-BR")
+    .replace(/(^\w|\s\w)/g, (letter) => letter.toLocaleUpperCase("pt-BR"));
+}
+
+function formatDate(value: unknown): string {
+  if (!value) return "Data não informada";
+
+  const date = new Date(String(value));
+
+  if (Number.isNaN(date.getTime())) {
+    return "Data não disponível";
   }
 
+  return date.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function statusLabel(status: unknown): string {
+  switch (String(status ?? "").toLowerCase()) {
+    case "pending":
+      return "Aguardando aprovação";
+    case "approved":
+      return "Aprovada";
+    case "rejected":
+      return "Rejeitada";
+    case "completed":
+      return "Concluído";
+    case "cancelled":
+      return "Cancelado";
+    case "in_progress":
+      return "Em andamento";
+    case "active":
+      return "Ativo";
+    case "resolved":
+      return "Resolvido";
+    default:
+      return humanize(status, "Situação não informada");
+  }
+}
+
+function statusClass(status: unknown): string {
+  switch (String(status ?? "").toLowerCase()) {
+    case "approved":
+    case "completed":
+    case "resolved":
+      return styles.statusSuccess;
+    case "rejected":
+    case "cancelled":
+      return styles.statusDanger;
+    case "pending":
+    case "in_progress":
+      return styles.statusPending;
+    default:
+      return styles.statusNeutral;
+  }
+}
+
+function EmptyState({
+  children = "Nenhum registro disponível no momento."
+}: {
+  children?: string;
+}) {
   return (
-    <div className={styles.recordList}>
-      {rows.map((row, index) => (
-        <details
-          className={styles.record}
-          key={String(row.id ?? index)}
-        >
-          <summary>
-            {rowLabel(row, index)}
-            <ChevronDown size={14} />
-          </summary>
-
-          <dl>
-            {Object.entries(row).map(([key, value]) => (
-              <div key={key}>
-                <dt>
-                  {key.replaceAll("_", " ").toUpperCase()}
-                </dt>
-
-                <dd>{readable(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      ))}
+    <div className={styles.emptyCard}>
+      <Package size={20} />
+      <p>{children}</p>
     </div>
   );
 }
+
+function CardGrid({
+  children
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={styles.cardGrid}>
+      {children}
+    </div>
+  );
+}
+
+function InfoCard({
+  icon: Icon,
+  eyebrow,
+  title,
+  description,
+  children,
+  status,
+  className
+}: {
+  icon?: typeof Boxes;
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  children?: React.ReactNode;
+  status?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <article className={`${styles.infoCard} ${className ?? ""}`}>
+      <div className={styles.infoCardHeader}>
+        <div className={styles.infoCardTitle}>
+          {Icon && (
+            <span className={styles.infoCardIcon}>
+              <Icon size={16} />
+            </span>
+          )}
+
+          <div>
+            {eyebrow && (
+              <span className={styles.cardEyebrow}>
+                {eyebrow}
+              </span>
+            )}
+
+            <h3>{title}</h3>
+          </div>
+        </div>
+
+        {status}
+      </div>
+
+      {description && (
+        <p className={styles.cardDescription}>
+          {description}
+        </p>
+      )}
+
+      {children && (
+        <div className={styles.cardContent}>
+          {children}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function CardStat({
+  label,
+  value
+}: {
+  label: string;
+  value: React.ReactNode;
+}) {
+  return (
+    <div className={styles.cardStat}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function FriendlyLoadError({
+  message
+}: {
+  message?: string;
+}) {
+  return (
+    <div className={styles.dataError}>
+      <AlertTriangle size={16} />
+      <div>
+        <strong>INFORMAÇÕES INDISPONÍVEIS</strong>
+        <p>
+          {message
+            ? "Não foi possível carregar esta área. Tente novamente mais tarde."
+            : "Não foi possível carregar esta área."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* MELHORIAS                                                                    */
+/* -------------------------------------------------------------------------- */
 
 function UpgradeCatalog({
   catalog,
@@ -261,7 +434,7 @@ function UpgradeCatalog({
     return installedItems
       .filter((item) => item.upgrade_code === code)
       .reduce(
-        (total, item) => total + Number(item.quantity ?? 1),
+        (total, item) => total + numberValue(item.quantity, 1),
         0
       );
   };
@@ -270,7 +443,7 @@ function UpgradeCatalog({
     (total, item) => {
       if (!item.counts_toward_limit) return total;
 
-      return total + installedQuantity(String(item.code));
+      return total + installedQuantity(String(item.code ?? ""));
     },
     0
   );
@@ -286,7 +459,7 @@ function UpgradeCatalog({
     const code = String(upgrade.code ?? "");
 
     if (!code || !supabase) {
-      onNotice("NÃO FOI POSSÍVEL CONECTAR AO SUPABASE.");
+      onNotice("NÃO FOI POSSÍVEL ENVIAR A SOLICITAÇÃO.");
       return;
     }
 
@@ -306,7 +479,7 @@ function UpgradeCatalog({
     }
 
     const acquired = installedQuantity(code);
-    const maximum = Number(upgrade.max_acquisitions ?? 1);
+    const maximum = numberValue(upgrade.max_acquisitions, 1);
 
     if (acquired >= maximum) {
       onNotice("LIMITE DE AQUISIÇÕES DESTA MELHORIA ATINGIDO.");
@@ -330,9 +503,7 @@ function UpgradeCatalog({
         error: userError
       } = await supabase.auth.getUser();
 
-      if (userError) {
-        throw userError;
-      }
+      if (userError) throw userError;
 
       if (!user) {
         throw new Error("SUA SESSÃO NÃO FOI CONFIRMADA.");
@@ -347,158 +518,60 @@ function UpgradeCatalog({
           request_note: requestNote.trim()
         });
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       onSubmitted(code);
       setRequestNote("");
       onNotice(`SOLICITAÇÃO DE "${upgrade.name}" ENVIADA COM SUCESSO.`);
     } catch (error: unknown) {
-      console.error(
-        "[AUSC] Erro ao solicitar melhoria:",
-        error
-      );
-
-      let message = "ERRO DESCONHECIDO.";
-      let details = "";
-      let codeError = "";
-
-      if (error instanceof Error) {
-        message = error.message;
-      } else if (
-        typeof error === "object" &&
-        error !== null
-      ) {
-        const dbError = error as {
-          message?: string;
-          details?: string;
-          hint?: string;
-          code?: string;
-        };
-
-        message = dbError.message || message;
-        details = dbError.details || "";
-        codeError = dbError.code || "";
-
-        if (dbError.hint) {
-          details += details
-            ? ` | DICA: ${dbError.hint}`
-            : `DICA: ${dbError.hint}`;
-        }
-      }
-
-      const diagnostic = [
-        message,
-        codeError ? `CÓDIGO: ${codeError}` : "",
-        details
-      ]
-        .filter(Boolean)
-        .join(" | ");
+      console.error("[AUSC] Erro ao solicitar melhoria:", error);
 
       onNotice(
-        `FALHA AO SOLICITAR MELHORIA: ${diagnostic}`
+        error instanceof Error
+          ? `NÃO FOI POSSÍVEL ENVIAR A SOLICITAÇÃO: ${error.message}`
+          : "OCORREU UM ERRO AO ENVIAR A SOLICITAÇÃO."
       );
     } finally {
       setSubmitting(null);
     }
   }
 
-  const statusLabel = (status: string) => {
-    switch (status) {
-      case "pending":
-        return "AGUARDANDO APROVAÇÃO";
-      case "approved":
-        return "APROVADA";
-      case "rejected":
-        return "REJEITADA";
-      default:
-        return status.toUpperCase();
-    }
-  };
-
   return (
-    <div style={{ display: "grid", gap: 18 }}>
-      <div
-        style={{
-          padding: 16,
-          border: "1px solid rgba(255,255,255,0.13)",
-          background: "rgba(255,255,255,0.025)",
-          borderRadius: 8
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            flexWrap: "wrap"
-          }}
-        >
+    <div className={styles.panelContent}>
+      <div className={styles.upgradeCapacity}>
+        <div className={styles.upgradeCapacityHeader}>
           <div>
-            <span className={styles.eyebrow}>
+            <span className={styles.cardEyebrow}>
               CAPACIDADE DE MELHORIAS
             </span>
 
-            <strong
-              style={{
-                display: "block",
-                fontSize: 24,
-                marginTop: 5
-              }}
-            >
-              {acquiredCount} / 5
+            <strong>
+              {acquiredCount} <small>/ 5</small>
             </strong>
           </div>
 
-          <span
-            style={{
-              fontSize: 11,
-              color: "rgba(255,255,255,0.55)"
-            }}
-          >
+          <span className={styles.capacityCaption}>
             MELHORIAS ADICIONAIS INSTALADAS
           </span>
         </div>
 
-        <div
-          style={{
-            height: 5,
-            background: "rgba(255,255,255,0.09)",
-            borderRadius: 5,
-            marginTop: 12,
-            overflow: "hidden"
-          }}
-        >
-          <div
+        <div className={styles.capacityTrack}>
+          <i
             style={{
-              width: `${Math.min(100, (acquiredCount / 5) * 100)}%`,
-              height: "100%",
-              background: "#b02c2c",
-              transition: "width 0.2s"
+              width: `${Math.min(100, (acquiredCount / 5) * 100)}%`
             }}
           />
         </div>
 
-        <p
-          style={{
-            fontSize: 11,
-            color: "rgba(255,255,255,0.5)",
-            margin: "10px 0 0"
-          }}
-        >
+        <p>
           Computador, Frigobar e Bancos Reclináveis não ocupam
           espaços do limite.
         </p>
       </div>
 
       {!admin && (
-        <div style={{ display: "grid", gap: 7 }}>
-          <label
-            htmlFor="upgrade-request-note"
-            className={styles.eyebrow}
-          >
+        <div className={styles.requestNoteField}>
+          <label htmlFor="upgrade-request-note">
             OBSERVAÇÃO DA SOLICITAÇÃO · OPCIONAL
           </label>
 
@@ -509,320 +582,848 @@ function UpgradeCatalog({
             maxLength={500}
             placeholder="Explique por que esta melhoria é necessária..."
             rows={3}
-            style={{
-              width: "100%",
-              resize: "vertical",
-              padding: 12,
-              color: "inherit",
-              background: "rgba(0,0,0,0.25)",
-              border: "1px solid rgba(255,255,255,0.16)",
-              borderRadius: 6,
-              font: "inherit",
-              fontSize: 12
-            }}
           />
         </div>
       )}
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))",
-          gap: 12
-        }}
-      >
-        {catalogItems.map((upgrade) => {
-          const code = String(upgrade.code ?? "");
-          const quantity = installedQuantity(code);
-          const maximum = Number(upgrade.max_acquisitions ?? 1);
-          const preinstalled = Boolean(upgrade.is_preinstalled);
-          const pending = pendingFor(code);
-          const reachedMaximum = quantity >= maximum;
+      {catalogItems.length === 0 ? (
+        <EmptyState>
+          Nenhuma melhoria disponível no catálogo.
+        </EmptyState>
+      ) : (
+        <CardGrid>
+          {catalogItems.map((upgrade) => {
+            const code = String(upgrade.code ?? "");
+            const quantity = installedQuantity(code);
+            const maximum = numberValue(upgrade.max_acquisitions, 1);
+            const preinstalled = Boolean(upgrade.is_preinstalled);
+            const pending = pendingFor(code);
+            const reachedMaximum = quantity >= maximum;
 
-          const reachedGlobalLimit =
-            Boolean(upgrade.counts_toward_limit) &&
-            acquiredCount >= 5;
+            const reachedGlobalLimit =
+              Boolean(upgrade.counts_toward_limit) &&
+              acquiredCount >= 5;
 
-          const unavailable =
-            preinstalled ||
-            reachedMaximum ||
-            reachedGlobalLimit ||
-            pending;
-
-          return (
-            <article
-              key={code}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 11,
-                padding: 14,
-                minWidth: 0,
-                border: "1px solid rgba(255,255,255,0.13)",
-                borderTop: preinstalled
-                  ? "2px solid #858585"
-                  : quantity > 0
-                    ? "2px solid #4b9369"
-                    : "2px solid rgba(176,44,44,0.65)",
-                background: "rgba(255,255,255,0.025)",
-                borderRadius: 7
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 8
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <span
-                    style={{
-                      fontSize: 9,
-                      letterSpacing: 1.2,
-                      color: "rgba(255,255,255,0.45)"
-                    }}
-                  >
-                    {String(upgrade.category ?? "MELHORIA").toUpperCase()}
-                  </span>
-
-                  <h3
-                    style={{
-                      fontSize: 15,
-                      margin: "5px 0 0",
-                      overflowWrap: "anywhere"
-                    }}
-                  >
-                    {upgrade.name ?? code}
-                  </h3>
-                </div>
-
-                {preinstalled ? (
-                  <Lock size={16} />
-                ) : quantity > 0 ? (
-                  <CheckCircle2 size={17} color="#65b984" />
-                ) : null}
-              </div>
-
-              <p
-                style={{
-                  fontSize: 11,
-                  lineHeight: 1.55,
-                  color: "rgba(255,255,255,0.65)",
-                  margin: 0,
-                  whiteSpace: "pre-wrap"
-                }}
-              >
-                {upgrade.description || "Nenhuma descrição cadastrada."}
-              </p>
-
-              {upgrade.mechanical_effect && (
-                <div
-                  style={{
-                    padding: 9,
-                    background: "rgba(255,255,255,0.035)",
-                    borderRadius: 4
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 9,
-                      color: "rgba(255,255,255,0.45)",
-                      letterSpacing: 1
-                    }}
-                  >
-                    EFEITO MECÂNICO
-                  </span>
-
-                  <p
-                    style={{
-                      fontSize: 11,
-                      lineHeight: 1.5,
-                      margin: "5px 0 0",
-                      whiteSpace: "pre-wrap"
-                    }}
-                  >
-                    {upgrade.mechanical_effect}
-                  </p>
-                </div>
-              )}
-
-              {upgrade.requirements && (
-                <p
-                  style={{
-                    fontSize: 10,
-                    lineHeight: 1.5,
-                    color: "#d2ad75",
-                    margin: 0
-                  }}
-                >
-                  REQUISITOS: {upgrade.requirements}
-                </p>
-              )}
-
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  fontSize: 10,
-                  color: "rgba(255,255,255,0.65)"
-                }}
-              >
-                <span>
-                  CUSTO: {Number(upgrade.cost_scrap ?? 0)} SUCATA
-                </span>
-
-                <span>
-                  {quantity} / {maximum} INSTALADAS
-                </span>
-              </div>
-
-              {preinstalled && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    color: "#aaa"
-                  }}
-                >
-                  <Lock size={11} style={{ verticalAlign: "middle" }} />{" "}
-                  PRÉ-INSTALADA DE FÁBRICA
-                </span>
-              )}
-
-              {!admin && (
-                <button
-                  type="button"
-                  disabled={unavailable || submitting === code}
-                  onClick={() => requestUpgrade(upgrade)}
-                  style={{
-                    display: "flex",
-                    justifyContent: "center",
-                    alignItems: "center",
-                    gap: 8,
-                    width: "100%",
-                    padding: "10px 8px",
-                    border: "1px solid rgba(255,255,255,0.18)",
-                    borderRadius: 4,
-                    background: unavailable
-                      ? "rgba(255,255,255,0.04)"
-                      : "#8d2525",
-                    color: unavailable
-                      ? "rgba(255,255,255,0.4)"
-                      : "#fff",
-                    fontSize: 10,
-                    fontWeight: 700,
-                    letterSpacing: 0.7,
-                    cursor: unavailable ? "not-allowed" : "pointer"
-                  }}
-                >
-                  {submitting === code ? (
-                    "ENVIANDO..."
-                  ) : preinstalled ? (
-                    "PRÉ-INSTALADA"
-                  ) : pending ? (
-                    "SOLICITAÇÃO PENDENTE"
-                  ) : reachedMaximum ? (
-                    "LIMITE ATINGIDO"
-                  ) : reachedGlobalLimit ? (
-                    "LIMITE DA VAN ATINGIDO"
-                  ) : (
-                    <>
-                      <Send size={13} />
-                      SOLICITAR MELHORIA
-                    </>
-                  )}
-                </button>
-              )}
-
-              {admin && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    color: "rgba(255,255,255,0.45)"
-                  }}
-                >
-                  GERENCIAMENTO PELO PAINEL ADMINISTRATIVO
-                </span>
-              )}
-            </article>
-          );
-        })}
-      </div>
-
-      {requestItems.length > 0 && (
-        <div style={{ display: "grid", gap: 9 }}>
-          <h3
-            style={{
-              fontSize: 12,
-              letterSpacing: 1,
-              margin: "8px 0 0"
-            }}
-          >
-            SOLICITAÇÕES RECENTES
-          </h3>
-
-          {requestItems.map((request, index) => {
-            const upgrade = catalogItems.find(
-              (item) => item.code === request.upgrade_code
-            );
-
-            const status = String(request.status ?? "unknown");
+            const unavailable =
+              preinstalled ||
+              reachedMaximum ||
+              reachedGlobalLimit ||
+              pending;
 
             return (
-              <div
-                key={String(request.id ?? index)}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: 11,
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 5
-                }}
+              <InfoCard
+                key={code}
+                eyebrow={humanize(upgrade.category, "Melhoria")}
+                title={textValue(upgrade.name, "Melhoria sem nome")}
+                description={textValue(
+                  upgrade.description,
+                  "Nenhuma descrição disponível."
+                )}
+                icon={Wrench}
+                className={
+                  preinstalled
+                    ? styles.cardPreinstalled
+                    : quantity > 0
+                      ? styles.cardInstalled
+                      : ""
+                }
+                status={
+                  preinstalled ? (
+                    <span className={styles.statusNeutral}>
+                      <Lock size={11} /> DE FÁBRICA
+                    </span>
+                  ) : quantity > 0 ? (
+                    <span className={styles.statusSuccess}>
+                      <CheckCircle2 size={12} /> INSTALADA
+                    </span>
+                  ) : null
+                }
               >
-                <div>
-                  <strong style={{ fontSize: 11 }}>
-                    {upgrade?.name ?? request.upgrade_code}
-                  </strong>
+                {upgrade.mechanical_effect && (
+                  <div className={styles.effectBox}>
+                    <span>EFEITO</span>
+                    <p>{upgrade.mechanical_effect}</p>
+                  </div>
+                )}
 
-                  {request.request_note && (
-                    <p
-                      style={{
-                        fontSize: 10,
-                        color: "rgba(255,255,255,0.5)",
-                        margin: "4px 0 0"
-                      }}
-                    >
-                      {request.request_note}
-                    </p>
-                  )}
+                {upgrade.requirements && (
+                  <p className={styles.requirementText}>
+                    REQUISITOS: {upgrade.requirements}
+                  </p>
+                )}
+
+                <div className={styles.cardStats}>
+                  <CardStat
+                    label="CUSTO"
+                    value={`${numberValue(upgrade.cost_scrap)} sucata`}
+                  />
+
+                  <CardStat
+                    label="INSTALADAS"
+                    value={`${quantity} / ${maximum}`}
+                  />
                 </div>
 
-                <span
-                  style={{
-                    fontSize: 9,
-                    textAlign: "right",
-                    color:
-                      status === "approved"
-                        ? "#65b984"
-                        : status === "rejected"
-                          ? "#d77b7b"
-                          : "#d2ad75"
-                  }}
-                >
-                  {statusLabel(status)}
-                </span>
-              </div>
+                {preinstalled && (
+                  <span className={styles.preinstalledNote}>
+                    <Lock size={11} />
+                    PRÉ-INSTALADA DE FÁBRICA
+                  </span>
+                )}
+
+                {!admin && (
+                  <button
+                    type="button"
+                    className={styles.cardAction}
+                    disabled={unavailable || submitting === code}
+                    onClick={() => requestUpgrade(upgrade)}
+                  >
+                    {submitting === code ? (
+                      "ENVIANDO..."
+                    ) : preinstalled ? (
+                      "PRÉ-INSTALADA"
+                    ) : pending ? (
+                      "SOLICITAÇÃO PENDENTE"
+                    ) : reachedMaximum ? (
+                      "LIMITE ATINGIDO"
+                    ) : reachedGlobalLimit ? (
+                      "LIMITE DA VAN ATINGIDO"
+                    ) : (
+                      <>
+                        <Send size={13} />
+                        SOLICITAR MELHORIA
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {admin && (
+                  <span className={styles.adminManagementNote}>
+                    GERENCIAMENTO PELO PAINEL ADMINISTRATIVO
+                  </span>
+                )}
+              </InfoCard>
             );
           })}
+        </CardGrid>
+      )}
+
+      {requestItems.length > 0 && (
+        <div className={styles.recentRequests}>
+          <h3>SOLICITAÇÕES RECENTES</h3>
+
+          <CardGrid>
+            {requestItems.map((request, index) => {
+              const upgrade = catalogItems.find(
+                (item) => item.code === request.upgrade_code
+              );
+
+              return (
+                <InfoCard
+                  key={String(request.id ?? index)}
+                  title={textValue(
+                    upgrade?.name,
+                    "Melhoria solicitada"
+                  )}
+                  description={textValue(
+                    request.request_note,
+                    "Nenhuma observação registrada."
+                  )}
+                  icon={Clock3}
+                  status={
+                    <span className={statusClass(request.status)}>
+                      {statusLabel(request.status)}
+                    </span>
+                  }
+                />
+              );
+            })}
+          </CardGrid>
         </div>
       )}
     </div>
   );
 }
+
+/* -------------------------------------------------------------------------- */
+/* COMBUSTÍVEL                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function FuelPanel({
+  summary,
+  inventory
+}: {
+  summary: StateSummary;
+  inventory: VanRow[];
+}) {
+  const fuelItems = (inventory as InventoryItem[]).filter((item) => {
+    const searchable = [
+      item.name,
+      item.item_type,
+      item.category,
+      item.storage_area
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    return /gal[aã]o|combust[ií]vel|gasolina/.test(searchable);
+  });
+
+  return (
+    <div className={styles.panelContent}>
+      <CardGrid>
+        <InfoCard
+          icon={Fuel}
+          eyebrow="RESERVA ATUAL"
+          title="Combustível disponível"
+          description="Dados de combustível restantes para as viagens da Van."
+          className={styles.fuelMainCard}
+        >
+          <div className={styles.fuelAmount}>
+            <strong>{summary.fuel ?? "—"}</strong>
+            <span>
+              d6 disponíveis de {summary.fuelMax ?? "—"}d6
+            </span>
+          </div>
+
+          <div className={styles.fuelTrack}>
+            <i
+              style={{
+                width: `${
+                  summary.fuel !== null &&
+                  summary.fuelMax !== null &&
+                  summary.fuelMax > 0
+                    ? Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          (summary.fuel / summary.fuelMax) * 100
+                        )
+                      )
+                    : 0
+                }%`
+              }}
+            />
+          </div>
+        </InfoCard>
+
+        <InfoCard
+          icon={Gauge}
+          eyebrow="REGRAS DE VIAGEM"
+          title="Consumo de combustível"
+          description="A reserva é verificada durante o deslocamento."
+        >
+          <p className={styles.cardPlainText}>
+            Ao iniciar uma viagem, os dados de combustível são rolados.
+            Cada resultado 1 representa um dado perdido permanentemente.
+            Os demais dados permanecem na reserva.
+          </p>
+        </InfoCard>
+
+        <InfoCard
+          icon={Droplets}
+          eyebrow="REABASTECIMENTO"
+          title="Galões disponíveis"
+          description="Itens de combustível identificados no inventário."
+        >
+          {fuelItems.length > 0 ? (
+            <div className={styles.miniItemList}>
+              {fuelItems.map((item, index) => (
+                <div
+                  key={String(item.id ?? index)}
+                  className={styles.miniItem}
+                >
+                  <div>
+                    <strong>
+                      {textValue(item.name, "Galão de combustível")}
+                    </strong>
+                    <span>
+                      {textValue(item.description, "Item armazenado na Van.")}
+                    </span>
+                  </div>
+
+                  <b>×{numberValue(item.quantity, 1)}</b>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className={styles.cardPlainText}>
+              Nenhum galão identificado no inventário.
+            </p>
+          )}
+        </InfoCard>
+      </CardGrid>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* DEFEITOS                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function DefectsPanel({
+  rows
+}: {
+  rows: VanRow[];
+}) {
+  const defects = rows as Defect[];
+
+  if (defects.length === 0) {
+    return (
+      <EmptyState>
+        Nenhuma avaria cadastrada para a Van.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <CardGrid>
+      {defects.map((defect, index) => {
+        const quantity = numberValue(defect.quantity);
+        const maximum = Math.max(
+          1,
+          numberValue(defect.max_quantity, 1)
+        );
+        const active = quantity > 0;
+        const percentage = Math.min(
+          100,
+          (quantity / maximum) * 100
+        );
+
+        return (
+          <InfoCard
+            key={String(defect.id ?? index)}
+            icon={AlertTriangle}
+            eyebrow="AVARIA"
+            title={textValue(defect.defect_name, "Defeito sem identificação")}
+            description={textValue(
+              defect.description,
+              "Nenhuma descrição disponível."
+            )}
+            status={
+              <span
+                className={
+                  active
+                    ? styles.statusDanger
+                    : styles.statusSuccess
+                }
+              >
+                {active ? "ATIVO" : "SEM AVARIA"}
+              </span>
+            }
+            className={active ? styles.cardDefectActive : ""}
+          >
+            <div className={styles.defectQuantity}>
+              <strong>{quantity}</strong>
+              <span>de {maximum} ocorrências</span>
+            </div>
+
+            <div className={styles.defectTrack}>
+              <i
+                style={{
+                  width: `${percentage}%`
+                }}
+              />
+            </div>
+          </InfoCard>
+        );
+      })}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* INVENTÁRIO                                                                   */
+/* -------------------------------------------------------------------------- */
+
+function InventoryPanel({
+  rows
+}: {
+  rows: VanRow[];
+}) {
+  const items = rows as InventoryItem[];
+
+  if (items.length === 0) {
+    return (
+      <EmptyState>
+        O inventário está vazio.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <CardGrid>
+      {items.map((item, index) => (
+        <InfoCard
+          key={String(item.id ?? index)}
+          icon={Boxes}
+          eyebrow={humanize(item.category, "Item armazenado")}
+          title={textValue(item.name, "Item sem nome")}
+          description={textValue(
+            item.description,
+            "Nenhuma descrição disponível."
+          )}
+        >
+          <div className={styles.cardStats}>
+            <CardStat
+              label="QUANTIDADE"
+              value={numberValue(item.quantity, 1)}
+            />
+
+            <CardStat
+              label="ESPAÇOS"
+              value={numberValue(item.spaces)}
+            />
+          </div>
+
+          {(item.storage_area || item.item_type) && (
+            <div className={styles.itemLocation}>
+              {item.storage_area && (
+                <span>
+                  <Package size={12} />
+                  {humanize(item.storage_area, "Armazenamento")}
+                </span>
+              )}
+
+              {item.item_type && (
+                <span>
+                  {humanize(item.item_type, "Item")}
+                </span>
+              )}
+            </div>
+          )}
+        </InfoCard>
+      ))}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* FRIGOBAR                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function FoodPanel({
+  rows
+}: {
+  rows: VanRow[];
+}) {
+  const food = rows[0] as FoodStock | undefined;
+
+  if (!food) {
+    return (
+      <EmptyState>
+        As informações do frigobar ainda não estão disponíveis.
+      </EmptyState>
+    );
+  }
+
+  const foodCards = [
+    {
+      key: "nutritive",
+      title: "Comida nutritiva",
+      value: numberValue(food.nutritive),
+      icon: Utensils,
+      description: "Alimentos nutritivos disponíveis."
+    },
+    {
+      key: "energetic",
+      title: "Comida energética",
+      value: numberValue(food.energetic),
+      icon: Activity,
+      description: "Alimentos energéticos disponíveis."
+    },
+    {
+      key: "quick_meal",
+      title: "Refeições rápidas",
+      value: numberValue(food.quick_meal),
+      icon: Clock3,
+      description: "Refeições rápidas armazenadas."
+    },
+    {
+      key: "water",
+      title: "Água",
+      value: numberValue(food.water),
+      icon: Droplets,
+      description: "Unidades de água disponíveis."
+    }
+  ];
+
+  return (
+    <div className={styles.panelContent}>
+      <CardGrid>
+        {foodCards.map((item) => (
+          <InfoCard
+            key={item.key}
+            icon={item.icon}
+            eyebrow="ESTOQUE"
+            title={item.title}
+            description={item.description}
+          >
+            <div className={styles.foodAmount}>
+              <strong>{item.value}</strong>
+              <span>unidades disponíveis</span>
+            </div>
+          </InfoCard>
+        ))}
+      </CardGrid>
+
+      <div className={styles.capacityCards}>
+        <div className={styles.capacityCard}>
+          <Utensils size={15} />
+          <div>
+            <span>CAPACIDADE DE ALIMENTOS</span>
+            <strong>{numberValue(food.food_capacity)}</strong>
+          </div>
+        </div>
+
+        <div className={styles.capacityCard}>
+          <Droplets size={15} />
+          <div>
+            <span>CAPACIDADE DE ÁGUA</span>
+            <strong>{numberValue(food.water_capacity)}</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* REPAROS                                                                      */
+/* -------------------------------------------------------------------------- */
+
+function RepairsPanel({
+  rows
+}: {
+  rows: VanRow[];
+}) {
+  const repairs = rows as Repair[];
+
+  if (repairs.length === 0) {
+    return (
+      <EmptyState>
+        Nenhum reparo solicitado ou registrado.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <CardGrid>
+      {repairs.map((repair, index) => (
+        <InfoCard
+          key={String(repair.id ?? index)}
+          icon={Wrench}
+          eyebrow="SERVIÇO DE MANUTENÇÃO"
+          title={humanize(repair.repair_type, "Reparo")}
+          description={textValue(
+            repair.request_note,
+            "Nenhuma observação informada."
+          )}
+          status={
+            <span className={statusClass(repair.status)}>
+              {statusLabel(repair.status)}
+            </span>
+          }
+        >
+          <div className={styles.cardStats}>
+            <CardStat
+              label="RECUPERAÇÃO"
+              value={
+                numberValue(repair.hp_amount) > 0
+                  ? `${numberValue(repair.hp_amount)} PV`
+                  : "—"
+              }
+            />
+
+            <CardStat
+              label="CUSTO"
+              value={`${numberValue(repair.scrap_cost)} sucata`}
+            />
+          </div>
+
+          {repair.review_note && (
+            <div className={styles.reviewNote}>
+              <span>RESPOSTA DA MANUTENÇÃO</span>
+              <p>{repair.review_note}</p>
+            </div>
+          )}
+
+          <div className={styles.cardDate}>
+            <CalendarDays size={12} />
+            {formatDate(repair.created_at)}
+          </div>
+        </InfoCard>
+      ))}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* SOLICITAÇÕES                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function RequestsPanel({
+  upgradeRequests,
+  repairs,
+  catalog
+}: {
+  upgradeRequests: VanRow[];
+  repairs: VanRow[];
+  catalog: VanRow[];
+}) {
+  const upgrades = catalog as Upgrade[];
+  const requests = upgradeRequests as UpgradeRequest[];
+  const repairRequests = repairs as Repair[];
+
+  const combined = [
+    ...requests.map((request) => ({
+      id: request.id,
+      kind: "upgrade" as const,
+      status: request.status,
+      created_at: request.created_at,
+      note: request.request_note,
+      title:
+        upgrades.find(
+          (upgrade) => upgrade.code === request.upgrade_code
+        )?.name ?? "Solicitação de melhoria"
+    })),
+    ...repairRequests.map((repair) => ({
+      id: repair.id,
+      kind: "repair" as const,
+      status: repair.status,
+      created_at: repair.created_at,
+      note: repair.request_note,
+      review_note: repair.review_note,
+      title: humanize(repair.repair_type, "Solicitação de reparo")
+    }))
+  ].sort((a, b) => {
+    const dateA = a.created_at
+      ? new Date(String(a.created_at)).getTime()
+      : 0;
+
+    const dateB = b.created_at
+      ? new Date(String(b.created_at)).getTime()
+      : 0;
+
+    return dateB - dateA;
+  });
+
+  if (combined.length === 0) {
+    return (
+      <EmptyState>
+        Não existem solicitações registradas.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <CardGrid>
+      {combined.map((request, index) => (
+        <InfoCard
+          key={String(request.id ?? `${request.kind}-${index}`)}
+          icon={request.kind === "upgrade" ? Wrench : Shield}
+          eyebrow={
+            request.kind === "upgrade"
+              ? "SOLICITAÇÃO DE MELHORIA"
+              : "SOLICITAÇÃO DE REPARO"
+          }
+          title={request.title}
+          description={textValue(
+            request.note,
+            "Nenhuma observação enviada."
+          )}
+          status={
+            <span className={statusClass(request.status)}>
+              {statusLabel(request.status)}
+            </span>
+          }
+        >
+          {"review_note" in request && request.review_note && (
+            <div className={styles.reviewNote}>
+              <span>RESPOSTA DA ADMINISTRAÇÃO</span>
+              <p>{request.review_note}</p>
+            </div>
+          )}
+
+          <div className={styles.cardDate}>
+            <CalendarDays size={12} />
+            {formatDate(request.created_at)}
+          </div>
+        </InfoCard>
+      ))}
+    </CardGrid>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* HISTÓRICO                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function EventsPanel({
+  rows
+}: {
+  rows: VanRow[];
+}) {
+  const events = [...(rows as VanEvent[])].sort((a, b) => {
+    const dateA = a.created_at
+      ? new Date(String(a.created_at)).getTime()
+      : 0;
+
+    const dateB = b.created_at
+      ? new Date(String(b.created_at)).getTime()
+      : 0;
+
+    return dateB - dateA;
+  });
+
+  if (events.length === 0) {
+    return (
+      <EmptyState>
+        Nenhum acontecimento registrado até o momento.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <div className={styles.timeline}>
+      {events.map((event, index) => (
+        <article
+          key={String(event.id ?? index)}
+          className={styles.timelineItem}
+        >
+          <div className={styles.timelineMarker}>
+            <Activity size={13} />
+          </div>
+
+          <div className={styles.timelineCard}>
+            <span className={styles.timelineDate}>
+              {formatDate(event.created_at)}
+            </span>
+
+            <h3>
+              {humanize(event.event_type, "Acontecimento")}
+            </h3>
+
+            <p>
+              {textValue(
+                event.description,
+                "Nenhuma descrição registrada."
+              )}
+            </p>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* SETORES INTERNOS                                                              */
+/* -------------------------------------------------------------------------- */
+
+function ZoneInformation({
+  zone,
+  summary,
+  events,
+  inventory,
+  food
+}: {
+  zone: VanZone;
+  summary: StateSummary;
+  events: VanRow[];
+  inventory: VanRow[];
+  food: VanRow[];
+}) {
+  if (zone === "storage") {
+    return (
+      <div className={styles.zoneCards}>
+        <InventoryPanel rows={inventory} />
+      </div>
+    );
+  }
+
+  if (zone === "equipment") {
+    return (
+      <div className={styles.zoneCards}>
+        <FoodPanel rows={food} />
+      </div>
+    );
+  }
+
+  if (zone === "operations") {
+    return (
+      <div className={styles.zoneCards}>
+        <EventsPanel rows={events} />
+      </div>
+    );
+  }
+
+  if (zone === "driver") {
+    return (
+      <CardGrid>
+        <InfoCard
+          icon={Shield}
+          eyebrow="CABINE DO MOTORISTA"
+          title="Condução da Van"
+          description="Informações relacionadas à condução e proteção do veículo."
+        >
+          <div className={styles.cardStats}>
+            <CardStat
+              label="DEFESA FINAL"
+              value={summary.defense ?? "—"}
+            />
+            <CardStat
+              label="AGILIDADE DO MOTORISTA"
+              value={summary.driverAgi ?? "—"}
+            />
+          </div>
+        </InfoCard>
+
+        <InfoCard
+          icon={Gauge}
+          eyebrow="PROTEÇÃO"
+          title="Resistência do veículo"
+        >
+          <div className={styles.cardStats}>
+            <CardStat
+              label="RESISTÊNCIA A DANO"
+              value={summary.rd ?? "—"}
+            />
+            <CardStat
+              label="DEFESA BASE"
+              value={summary.defenseBase ?? "—"}
+            />
+          </div>
+        </InfoCard>
+      </CardGrid>
+    );
+  }
+
+  if (zone === "passengers") {
+    return (
+      <CardGrid>
+        <InfoCard
+          icon={Boxes}
+          eyebrow="ÁREA DOS PASSAGEIROS"
+          title="Capacidade de transporte"
+          description="Espaço disponível para a equipe durante as operações."
+        >
+          <div className={styles.fuelAmount}>
+            <strong>{summary.seatsMax ?? "—"}</strong>
+            <span>assentos disponíveis na Van</span>
+          </div>
+        </InfoCard>
+      </CardGrid>
+    );
+  }
+
+  return null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* COMPONENTE PRINCIPAL                                                         */
+/* -------------------------------------------------------------------------- */
 
 export function VanControls({
   data,
@@ -845,7 +1446,7 @@ export function VanControls({
 }) {
   const router = useRouter();
 
-  const [active, setActive] = useState("condition");
+  const [active, setActive] = useState("fuel");
   const [submittedCodes, setSubmittedCodes] = useState<string[]>([]);
 
   const admin = role === "admin";
@@ -854,18 +1455,6 @@ export function VanControls({
     stateSummary.hp !== null &&
     stateSummary.hpMax !== null &&
     stateSummary.hp <= stateSummary.hpMax / 2;
-
-  const zoneTable: Partial<Record<VanZone, VanTableKey>> = {
-    driver: "van_state",
-    passengers: "van_state",
-    operations: "van_events",
-    storage: "van_inventory",
-    equipment: "van_food"
-  };
-
-  const contextualRows = selectedZone
-    ? data[zoneTable[selectedZone] ?? "van_state"]
-    : [];
 
   function openAdminPanel() {
     if (!admin) {
@@ -876,11 +1465,52 @@ export function VanControls({
     router.push("/van/controle");
   }
 
+  const activeSection = sections.find(
+    (section) => section.id === active
+  );
+
+  const relatedTables: VanTableKey[] =
+    active === "upgrades"
+      ? [
+          "van_upgrade_catalog",
+          "van_upgrades",
+          "van_upgrade_requests"
+        ]
+      : active === "requests"
+        ? [
+            "van_upgrade_requests",
+            "van_repairs"
+          ]
+        : active === "repairs"
+          ? ["van_repairs"]
+          : active === "inventory"
+            ? ["van_inventory"]
+            : active === "food"
+              ? ["van_food"]
+              : active === "defects"
+                ? ["van_defects"]
+                : active === "events"
+                  ? ["van_events"]
+                  : ["van_state"];
+
+  const hasLoadError = relatedTables.some(
+    (table) => Boolean(errors[table])
+  );
+
+  const hasAdminAction = [
+    "upgrades",
+    "repairs",
+    "food",
+    "inventory"
+  ].includes(active);
+
   return (
     <aside
       className={styles.controls}
       aria-label="Informações e controles da van"
     >
+      {/* MÉTRICAS SUPERIORES */}
+
       <div className={styles.metrics}>
         <div className={styles.metricMain}>
           <span className={styles.metricLabel}>
@@ -910,9 +1540,7 @@ export function VanControls({
                         0,
                         Math.min(
                           100,
-                          (stateSummary.hp /
-                            stateSummary.hpMax) *
-                            100
+                          (stateSummary.hp / stateSummary.hpMax) * 100
                         )
                       )
                     : 0
@@ -965,9 +1593,7 @@ export function VanControls({
             {stateSummary.rd ?? "—"}
           </strong>
 
-          <small>
-            RD TOTAL DA VAN
-          </small>
+          <small>RD TOTAL DA VAN</small>
         </div>
 
         <div className={styles.metric}>
@@ -977,15 +1603,12 @@ export function VanControls({
 
           <strong>
             {stateSummary.scrapCount ?? "—"}
-
             <small>
               {" "}/ {stateSummary.scrapCapacity ?? "—"}
             </small>
           </strong>
 
-          <small>
-            CAPACIDADE TOTAL
-          </small>
+          <small>CAPACIDADE TOTAL</small>
         </div>
 
         <div className={styles.metric}>
@@ -1026,8 +1649,10 @@ export function VanControls({
               : "PAPEL NÃO CONFIRMADO"}
         </span>
 
-        <span>DADOS COMPARTILHADOS · SUPABASE</span>
+        <span>VAN · SISTEMA OPERACIONAL</span>
       </div>
+
+      {/* NAVEGAÇÃO */}
 
       <nav
         className={styles.sectionNav}
@@ -1051,206 +1676,155 @@ export function VanControls({
       </nav>
 
       <div className={styles.detailArea}>
+        {/* SETOR INTERNO SELECIONADO */}
+
         {selectedZone && (
           <div className={styles.contextHeader}>
             <span>SETOR INTERNO</span>
 
             <strong>
-              {selectedZone.toUpperCase()}
+              {selectedZone === "driver"
+                ? "CABINE DO MOTORISTA"
+                : selectedZone === "passengers"
+                  ? "ÁREA DOS PASSAGEIROS"
+                  : selectedZone === "operations"
+                    ? "CENTRAL DE OPERAÇÕES"
+                    : selectedZone === "storage"
+                      ? "ARMAZENAMENTO"
+                      : "EQUIPAMENTOS"}
             </strong>
 
-            <p>
-              Dados relacionados ao setor são apresentados
-              sem alterar o estado compartilhado.
-            </p>
-
-            <RecordList rows={contextualRows} />
+            <ZoneInformation
+              zone={selectedZone}
+              summary={stateSummary}
+              events={data.van_events}
+              inventory={data.van_inventory}
+              food={data.van_food}
+            />
           </div>
         )}
 
-        {sections
-          .filter((section) => section.id === active)
-          .map((section) => {
-            const Icon = section.icon;
+        {/* PAINEL ATIVO */}
 
-            const tableRows =
-              section.id === "requests"
-                ? [
-                    ...data.van_upgrade_requests,
-                    ...data.van_repairs
-                  ]
-                : data[section.table];
+        {activeSection && (
+          <section className={styles.detailSection}>
+            <div className={styles.detailHeading}>
+              <activeSection.icon size={16} />
 
-            const relatedTables: VanTableKey[] =
-              section.id === "upgrades"
-                ? [
-                    "van_upgrade_catalog",
-                    "van_upgrades",
-                    "van_upgrade_requests"
-                  ]
-                : section.id === "requests"
-                  ? [
-                      "van_upgrade_requests",
-                      "van_repairs"
-                    ]
-                  : [section.table];
+              <div>
+                <span className={styles.eyebrow}>
+                  CENTRAL DE OPERAÇÕES
+                </span>
 
-            const failedTables = relatedTables.filter(
-              (table) => errors[table]
-            );
+                <h2>{activeSection.title}</h2>
+              </div>
+            </div>
 
-            const hasAdminAction = [
-              "upgrades",
-              "repairs",
-              "food",
-              "inventory",
-              "condition"
-            ].includes(section.id);
-
-            return (
-              <section
-                key={section.id}
-                className={styles.detailSection}
-              >
-                <div className={styles.detailHeading}>
-                  <Icon size={16} />
-
-                  <div>
-                    <span className={styles.eyebrow}>
-                      REGISTRO COMPARTILHADO
-                    </span>
-
-                    <h2>{section.title}</h2>
-                  </div>
-                </div>
-
-                {section.id === "upgrades" && (
-                  <>
-                    {failedTables.length > 0 &&
-                      failedTables.map((table) => (
-                        <div
-                          className={styles.dataError}
-                          key={table}
-                        >
-                          <AlertTriangle size={16} />
-
-                          <div>
-                            <strong>
-                              {table.toUpperCase()} — LEITURA
-                              BLOQUEADA OU INDISPONÍVEL
-                            </strong>
-
-                            <p>{errors[table]}</p>
-                          </div>
-                        </div>
-                      ))}
-
-                    {loading ? (
-                      <p className={styles.emptyData}>
-                        CONSULTANDO SUPABASE…
-                      </p>
-                    ) : failedTables.length > 0 ? (
-                      <p className={styles.emptyData}>
-                        NÃO FOI POSSÍVEL CARREGAR O CATÁLOGO COMPLETO.
-                      </p>
-                    ) : (
-                      <UpgradeCatalog
-                        catalog={data.van_upgrade_catalog}
-                        installed={data.van_upgrades}
-                        requests={[
-                          ...data.van_upgrade_requests,
-                          ...submittedCodes.map((code) => ({
-                            upgrade_code: code,
-                            status: "pending"
-                          }))
-                        ]}
-                        role={role}
-                        onNotice={setNotice}
-                        onSubmitted={(code) => {
-                          setSubmittedCodes((previous) =>
-                            previous.includes(code)
-                              ? previous
-                              : [...previous, code]
-                          );
-                        }}
-                      />
-                    )}
-                  </>
+            {loading ? (
+              <p className={styles.emptyData}>
+                CARREGANDO INFORMAÇÕES...
+              </p>
+            ) : hasLoadError ? (
+              <FriendlyLoadError
+                message="Não foi possível carregar os dados."
+              />
+            ) : (
+              <>
+                {active === "fuel" && (
+                  <FuelPanel
+                    summary={stateSummary}
+                    inventory={data.van_inventory}
+                  />
                 )}
 
-                {section.id !== "upgrades" && (
-                  <>
-                    {section.id === "requests" && (
-                      <p className={styles.subheading}>
-                        MELHORIAS · REPAROS
-                      </p>
-                    )}
-
-                    {failedTables.length > 0 &&
-                      failedTables.map((table) => (
-                        <div
-                          className={styles.dataError}
-                          key={table}
-                        >
-                          <AlertTriangle size={16} />
-
-                          <div>
-                            <strong>
-                              {table.toUpperCase()} — LEITURA
-                              BLOQUEADA OU INDISPONÍVEL
-                            </strong>
-
-                            <p>{errors[table]}</p>
-                          </div>
-                        </div>
-                      ))}
-
-                    {loading ? (
-                      <p className={styles.emptyData}>
-                        CONSULTANDO SUPABASE…
-                      </p>
-                    ) : (
-                      <RecordList rows={tableRows} />
-                    )}
-
-                    {section.note && (
-                      <p className={styles.policyNote}>
-                        {section.note}
-                      </p>
-                    )}
-                  </>
+                {active === "defects" && (
+                  <DefectsPanel rows={data.van_defects} />
                 )}
 
-                {hasAdminAction && (
-                  <div className={styles.blockedActions}>
-                    {admin ? (
-                      <button
-                        type="button"
-                        onClick={openAdminPanel}
-                        title="Abrir controle administrativo da Van"
-                      >
-                        CONTROLE ADMINISTRATIVO
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled
-                        title="Acesso restrito ao administrador."
-                      >
-                        SOLICITAR / GERENCIAR
-                      </button>
-                    )}
-
-                    <span>
-                      {admin
-                        ? "ACESSO AO PAINEL ADMINISTRATIVO"
-                        : "LEITURA DISPONÍVEL · GRAVAÇÃO BLOQUEADA PELA INTEGRAÇÃO"}
-                    </span>
-                  </div>
+                {active === "upgrades" && (
+                  <UpgradeCatalog
+                    catalog={data.van_upgrade_catalog}
+                    installed={data.van_upgrades}
+                    requests={[
+                      ...data.van_upgrade_requests,
+                      ...submittedCodes.map((code) => ({
+                        upgrade_code: code,
+                        status: "pending"
+                      }))
+                    ]}
+                    role={role}
+                    onNotice={setNotice}
+                    onSubmitted={(code) => {
+                      setSubmittedCodes((previous) =>
+                        previous.includes(code)
+                          ? previous
+                          : [...previous, code]
+                      );
+                    }}
+                  />
                 )}
-              </section>
-            );
-          })}
+
+                {active === "inventory" && (
+                  <InventoryPanel rows={data.van_inventory} />
+                )}
+
+                {active === "food" && (
+                  <FoodPanel rows={data.van_food} />
+                )}
+
+                {active === "repairs" && (
+                  <RepairsPanel rows={data.van_repairs} />
+                )}
+
+                {active === "requests" && (
+                  <RequestsPanel
+                    upgradeRequests={data.van_upgrade_requests}
+                    repairs={data.van_repairs}
+                    catalog={data.van_upgrade_catalog}
+                  />
+                )}
+
+                {active === "events" && (
+                  <EventsPanel rows={data.van_events} />
+                )}
+              </>
+            )}
+
+            {activeSection.note && (
+              <p className={styles.policyNote}>
+                {activeSection.note}
+              </p>
+            )}
+
+            {hasAdminAction && (
+              <div className={styles.blockedActions}>
+                {admin ? (
+                  <button
+                    type="button"
+                    onClick={openAdminPanel}
+                    title="Abrir controle administrativo da Van"
+                  >
+                    CONTROLE ADMINISTRATIVO
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title="Acesso restrito ao administrador."
+                  >
+                    SOLICITAR / GERENCIAR
+                  </button>
+                )}
+
+                <span>
+                  {admin
+                    ? "ACESSO AO PAINEL ADMINISTRATIVO"
+                    : "GERENCIAMENTO RESTRITO AO MESTRE"}
+                </span>
+              </div>
+            )}
+          </section>
+        )}
 
         {notice && (
           <div
