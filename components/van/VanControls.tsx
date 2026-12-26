@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, type ReactNode } from "react";
@@ -1602,18 +1601,26 @@ export function VanControls({
 
   const hasLoadError = relatedTables.some((table) => Boolean(errors[table]));
 
-  const hasAdminAction = [
-    "upgrades",
-    "repairs",
-    "food",
-    "inventory"
-  ].includes(active);
-
   return (
     <aside
       className={styles.controls}
       aria-label="Informações e controles da van"
     >
+      {/* ACESSO FIXO AO PAINEL ADMINISTRATIVO */}
+
+      {admin && (
+        <div className={styles.adminShortcut}>
+          <button
+            type="button"
+            onClick={openAdminPanel}
+            title="Abrir controle administrativo da Van"
+          >
+            <Shield size={16} />
+            <span>CONTROLE ADMINISTRATIVO DA VAN</span>
+          </button>
+        </div>
+      )}
+
       {/* MÉTRICAS SUPERIORES */}
 
       <div className={styles.metrics}>
@@ -1835,33 +1842,6 @@ export function VanControls({
               <p className={styles.policyNote}>
                 {activeSection.note}
               </p>
-            )}
-
-            {hasAdminAction && (
-              <div className={styles.blockedActions}>
-                {admin ? (
-                  <button
-                    type="button"
-                    onClick={openAdminPanel}
-                    title="Abrir controle administrativo da Van"
-                  >
-                    CONTROLE ADMINISTRATIVO
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    title="Acesso restrito ao administrador."
-                  >
-                    SOLICITAR / GERENCIAR
-                  </button>
-                )}
-                <span>
-                  {admin
-                    ? "ACESSO AO PAINEL ADMINISTRATIVO"
-                    : "GERENCIAMENTO RESTRITO AO MESTRE"}
-                </span>
-              </div>
             )}
           </section>
         )}
