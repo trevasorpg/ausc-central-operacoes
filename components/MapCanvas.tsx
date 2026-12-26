@@ -148,6 +148,18 @@ function getNarrativeEtaHours(
   );
 }
 
+function getVanNarrativeEtaHours(
+  origin: [number, number],
+  destination: [number, number],
+  turboInstalled: boolean
+) {
+  const baseHours = getNarrativeEtaHours(origin, destination);
+
+  // O Turbo reduz em 2 horas o tempo narrativo de toda viagem da van.
+  // Viagens muito curtas mantêm o mínimo de 1 segundo.
+  return Math.max(1 / 3600, baseHours - (turboInstalled ? 2 : 0));
+}
+
 function formatNarrativeEta(hours: number) {
   if (hours < 1) {
     const minutes = Math.max(1, Math.round(hours * 60));
@@ -930,6 +942,9 @@ export function MapCanvas() {
   const [fuelTracking, setFuelTracking] =
     useState<FuelTracking | null>(null);
 
+  // A melhoria Turbo é consultada no banco e sincronizada entre usuários.
+  const [turboInstalled, setTurboInstalled] = useState(false);
+
   const positionRef =
     useRef<[number, number]>(INITIAL_POSITION);
 
@@ -1065,7 +1080,7 @@ export function MapCanvas() {
           setVanPreview({
             origin,
             destination,
-            etaHours: getNarrativeEtaHours(origin, destination),
+            etaHours: getVanNarrativeEtaHours(origin, destination, turboInstalled),
             unit: "van"
           });
         } else {
@@ -1086,7 +1101,7 @@ export function MapCanvas() {
         }
       }
     },
-    []
+    [turboInstalled]
   );
 
   const finishTrip = useCallback(
@@ -1424,7 +1439,7 @@ export function MapCanvas() {
       const preview: RoutePreview = {
         origin,
         destination,
-        etaHours: getNarrativeEtaHours(origin, destination),
+        etaHours: getVanNarrativeEtaHours(origin, destination, turboInstalled),
         unit: "van"
       };
 
@@ -1454,7 +1469,7 @@ export function MapCanvas() {
         `Prévia da van: ${formatNarrativeEta(preview.etaHours)}. Clique novamente no mesmo estado para confirmar.`
       );
     },
-    [isAdmin]
+    [isAdmin, turboInstalled]
   );
 
   const createIncidentPreview = useCallback(
@@ -2018,7 +2033,8 @@ export function MapCanvas() {
 
       const [
         { data: state, error: stateError },
-        { data: incidentRows, error: incidentsError }
+        { data: incidentRows, error: incidentsError },
+        { data: upgradeRows, error: upgradesError }
       ] = await Promise.all([
         client
           .from("operation_state")
@@ -2028,7 +2044,12 @@ export function MapCanvas() {
 
         client
           .from("incidents")
-          .select("*")
+          .select("*"),
+
+        client
+          .from("van_upgrades")
+          .select("upgrade_code, quantity")
+          .eq("upgrade_code", "turbo")
       ]);
 
       if (!active) return;
@@ -2045,6 +2066,20 @@ export function MapCanvas() {
           "Erro ao carregar incidentes:",
           incidentsError
         );
+      }
+
+      if (upgradesError) {
+        console.error(
+          "Erro ao consultar a melhoria Turbo:",
+          upgradesError
+        );
+      } else {
+        const installedTurbo = (upgradeRows ?? []).some(
+          (upgrade: { upgrade_code: string; quantity: number }) =>
+            upgrade.upgrade_code === "turbo" &&
+            Number(upgrade.quantity) > 0
+        );
+        setTurboInstalled(installedTurbo);
       }
 
       if (state) {
@@ -2150,6 +2185,54 @@ export function MapCanvas() {
                 payload.new as OperationState
               );
             }
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "van_upgrades"
+          },
+          payload => {
+            if (!active) return;
+
+            // Reconsulta a melhoria para cobrir instalação, remoção e alteração
+            // de quantidade, inclusive quando o evento DELETE não traz os campos antigos.
+            void client
+              .from("van_upgrades")
+              .select("upgrade_code, quantity")
+              .eq("upgrade_code", "turbo")
+              .then(({ data, error }) => {
+                if (!active) return;
+
+                if (error) {
+                  console.error(
+                    "Erro ao sincronizar a melhoria Turbo:",
+                    error
+                  );
+                  return;
+                }
+
+                const installed = (data ?? []).some(
+                  (upgrade: { upgrade_code: string; quantity: number }) =>
+                    Number(upgrade.quantity) > 0
+                );
+
+                setTurboInstalled(installed);
+                setVanPreview(current =>
+                  current
+                    ? {
+                        ...current,
+                        etaHours: getVanNarrativeEtaHours(
+                          current.origin,
+                          current.destination,
+                          installed
+                        )
+                      }
+                    : current
+                );
+              });
           }
         )
         .on(
@@ -2267,6 +2350,21 @@ export function MapCanvas() {
       }
     };
   }, [applyOperationState, loadFuelTracking]);
+
+  useEffect(() => {
+    setVanPreview(current =>
+      current
+        ? {
+            ...current,
+            etaHours: getVanNarrativeEtaHours(
+              current.origin,
+              current.destination,
+              turboInstalled
+            )
+          }
+        : current
+    );
+  }, [turboInstalled]);
 
   useEffect(() => {
     if (!trip && !movingIncident) return;
@@ -2724,23 +2822,17 @@ export function MapCanvas() {
               vanTimeRemaining={
                 trip
                   ? formatRemainingNarrativeEta(
-                      getNarrativeEtaHours(
-                        [
-                          trip.origin[0] +
-                            (
-                              trip.destination[0] -
-                              trip.origin[0]
-                            ) *
-                              (trip.paused ? 0 : progress),
-                          trip.origin[1] +
-                            (
-                              trip.destination[1] -
-                              trip.origin[1]
-                            ) *
-                              (trip.paused ? 0 : progress)
-                        ],
-                        trip.destination
-                      )
+                      trip.paused
+                        ? getVanNarrativeEtaHours(
+                            trip.origin,
+                            trip.destination,
+                            turboInstalled
+                          )
+                        : getVanNarrativeEtaHours(
+                            trip.origin,
+                            trip.destination,
+                            turboInstalled
+                          ) * (1 - progress)
                     )
                   : "—"
               }
