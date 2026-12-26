@@ -314,7 +314,9 @@ function humanize(value: unknown, fallback: string): string {
 
 function formatDate(value: unknown): string {
   if (!value) return "Data não informada";
+
   const date = new Date(String(value));
+
   if (Number.isNaN(date.getTime())) return "Data não disponível";
 
   return date.toLocaleString("pt-BR", {
@@ -476,15 +478,16 @@ function UpgradeCatalog({
       .reduce((total, item) => total + numberValue(item.quantity, 1), 0);
 
   const isInstalled = (code: string) => installedQuantity(code) > 0;
-
   const hasArmed = isInstalled("armed");
 
   const installedMainWeapon = MAIN_WEAPON_CODES.find(isInstalled) ?? null;
 
   const acquiredCount = catalogItems.reduce((total, item) => {
     const code = String(item.code ?? "");
+
     if (isWeapon(code)) return total;
     if (!item.counts_toward_limit) return total;
+
     return total + installedQuantity(code);
   }, 0);
 
@@ -503,6 +506,14 @@ function UpgradeCatalog({
 
   const pendingWeaponSwap = Boolean(
     installedMainWeapon && pendingMainWeapon
+  );
+
+  const regularUpgrades = catalogItems.filter(
+    (item) => !isWeapon(String(item.code ?? ""))
+  );
+
+  const weaponUpgrades = catalogItems.filter(
+    (item) => isWeapon(String(item.code ?? ""))
   );
 
   function validateRequest(upgrade: Upgrade): string | null {
@@ -563,6 +574,7 @@ function UpgradeCatalog({
     }
 
     const validation = validateRequest(upgrade);
+
     if (validation) {
       onNotice(validation.toUpperCase());
       return;
@@ -600,7 +612,9 @@ function UpgradeCatalog({
 
       const noteParts: string[] = [];
 
-      if (requestNote.trim()) noteParts.push(requestNote.trim());
+      if (requestNote.trim()) {
+        noteParts.push(requestNote.trim());
+      }
 
       if (isMainWeapon(code) && installedMainWeapon) {
         noteParts.push(
@@ -609,7 +623,9 @@ function UpgradeCatalog({
       }
 
       if (isArmored(code)) {
-        noteParts.push("ARMAMENTO SECUNDÁRIO: pode coexistir com uma arma principal.");
+        noteParts.push(
+          "ARMAMENTO SECUNDÁRIO: pode coexistir com uma arma principal."
+        );
       }
 
       const { error } = await supabase
@@ -631,6 +647,7 @@ function UpgradeCatalog({
       );
     } catch (error: unknown) {
       console.error("[AUSC] Erro ao solicitar melhoria:", error);
+
       onNotice(
         error instanceof Error
           ? `NÃO FOI POSSÍVEL ENVIAR A SOLICITAÇÃO: ${error.message}`
@@ -641,14 +658,6 @@ function UpgradeCatalog({
     }
   }
 
-  const regularUpgrades = catalogItems.filter(
-    (item) => !isWeapon(String(item.code ?? ""))
-  );
-
-  const weaponUpgrades = catalogItems.filter(
-    (item) => isWeapon(String(item.code ?? ""))
-  );
-
   const renderUpgradeCard = (upgrade: Upgrade) => {
     const code = String(upgrade.code ?? "");
     const weapon = isWeapon(code);
@@ -656,6 +665,7 @@ function UpgradeCatalog({
 
     const quantity = installedQuantity(code);
     const maximum = numberValue(upgrade.max_acquisitions, 1);
+
     const preinstalled =
       Boolean(upgrade.is_preinstalled) ||
       PREINSTALLED_CODES.includes(code);
@@ -677,7 +687,8 @@ function UpgradeCatalog({
       reachedGlobalLimit ||
       Boolean(validation);
 
-    const isCurrentWeapon = isMainWeapon(code) && installedMainWeapon === code;
+    const isCurrentWeapon =
+      isMainWeapon(code) && installedMainWeapon === code;
 
     return (
       <InfoCard
@@ -687,7 +698,10 @@ function UpgradeCatalog({
             ? "ARMAMENTO ESPECIAL"
             : humanize(upgrade.category, "Melhoria")
         }
-        title={weaponInfo?.name ?? textValue(upgrade.name, "Melhoria sem nome")}
+        title={
+          weaponInfo?.name ??
+          textValue(upgrade.name, "Melhoria sem nome")
+        }
         description={
           weaponInfo?.description ??
           textValue(upgrade.description, "Nenhuma descrição disponível.")
@@ -740,12 +754,22 @@ function UpgradeCatalog({
         <div className={styles.cardStats}>
           <CardStat
             label="CUSTO"
-            value={weapon ? "0 sucata" : `${numberValue(upgrade.cost_scrap)} sucata`}
+            value={
+              weapon
+                ? "0 sucata"
+                : `${numberValue(upgrade.cost_scrap)} sucata`
+            }
           />
 
           <CardStat
             label="INSTALADAS"
-            value={weapon ? (quantity > 0 ? "SIM" : "NÃO") : `${quantity} / ${maximum}`}
+            value={
+              weapon
+                ? quantity > 0
+                  ? "SIM"
+                  : "NÃO"
+                : `${quantity} / ${maximum}`
+            }
           />
         </div>
 
@@ -754,7 +778,7 @@ function UpgradeCatalog({
             <span>REGRAS DE INSTALAÇÃO</span>
             <p>
               {code === "weapon_spiked_armor"
-                ? "Não ocupa espaço adicional e pode coexistir com uma arma principal."
+                ? "Armamento secundário: não ocupa espaço adicional e pode coexistir com uma arma principal."
                 : "Arma principal: somente uma pode estar instalada por vez."}
             </p>
           </div>
@@ -793,14 +817,18 @@ function UpgradeCatalog({
                       ? "JÁ INSTALADA"
                       : validation
                         ? "INDISPONÍVEL"
-                        : weapon && installedMainWeapon && isMainWeapon(code)
+                        : weapon &&
+                            installedMainWeapon &&
+                            isMainWeapon(code)
                           ? "SOLICITAR TROCA"
                           : (
-                            <>
-                              <Send size={13} />
-                              {weapon ? "SOLICITAR ARMAMENTO" : "SOLICITAR MELHORIA"}
-                            </>
-                          )}
+                              <>
+                                <Send size={13} />
+                                {weapon
+                                  ? "SOLICITAR ARMAMENTO"
+                                  : "SOLICITAR MELHORIA"}
+                              </>
+                            )}
           </button>
         )}
 
@@ -808,6 +836,52 @@ function UpgradeCatalog({
           <span className={styles.adminManagementNote}>
             GERENCIAMENTO PELO PAINEL ADMINISTRATIVO
           </span>
+        )}
+
+        {/* CATÁLOGO DE ARMAS DENTRO DE ARMADO */}
+
+        {isArmedUpgrade(code) && (
+          <div className={styles.armedWeaponCatalog}>
+            <div className={styles.detailHeading}>
+              <Crosshair size={16} />
+              <div>
+                <span className={styles.eyebrow}>
+                  SISTEMA DE ARMAMENTO
+                </span>
+                <h2>CATÁLOGO DE ARMAMENTOS</h2>
+              </div>
+            </div>
+
+            <p className={styles.cardPlainText}>
+              Consulte os armamentos disponíveis e suas características.
+              As armas não ocupam espaços adicionais no limite de melhorias.
+            </p>
+
+            <div className={styles.effectBox}>
+              <span>REGRAS DO SISTEMA</span>
+              <p>
+                Apenas uma arma principal pode estar instalada por vez.
+                A Couraça de Espinhos é um armamento secundário e pode
+                coexistir com uma arma principal.
+              </p>
+              <p>
+                {hasArmed
+                  ? "Sistema Armado instalado. Os armamentos podem ser solicitados."
+                  : "Sistema Armado ainda não instalado. O catálogo está disponível para consulta, mas as solicitações estão bloqueadas."}
+              </p>
+            </div>
+
+            {weaponUpgrades.length === 0 ? (
+              <EmptyState>
+                Os armamentos ainda não foram cadastrados no catálogo
+                do banco de dados.
+              </EmptyState>
+            ) : (
+              <CardGrid>
+                {weaponUpgrades.map(renderUpgradeCard)}
+              </CardGrid>
+            )}
+          </div>
         )}
       </InfoCard>
     );
@@ -818,7 +892,9 @@ function UpgradeCatalog({
       <div className={styles.upgradeCapacity}>
         <div className={styles.upgradeCapacityHeader}>
           <div>
-            <span className={styles.cardEyebrow}>CAPACIDADE DE MELHORIAS</span>
+            <span className={styles.cardEyebrow}>
+              CAPACIDADE DE MELHORIAS
+            </span>
             <strong>
               {acquiredCount} <small>/ 5</small>
             </strong>
@@ -829,13 +905,17 @@ function UpgradeCatalog({
         </div>
 
         <div className={styles.capacityTrack}>
-          <i style={{ width: `${Math.min(100, (acquiredCount / 5) * 100)}%` }} />
+          <i
+            style={{
+              width: `${Math.min(100, (acquiredCount / 5) * 100)}%`
+            }}
+          />
         </div>
 
         <p>
-          Armado ocupa 1 espaço e custa 6 sucatas. Os armamentos não ocupam
-          espaços adicionais. Computador, Frigobar e Bancos Reclináveis
-          também não ocupam o limite.
+          Armado ocupa 1 espaço e custa 6 sucatas. Os armamentos não
+          ocupam espaços adicionais. Computador, Frigobar e Bancos
+          Reclináveis também não ocupam o limite.
         </p>
       </div>
 
@@ -856,10 +936,16 @@ function UpgradeCatalog({
         </p>
         <p>
           Couraça de Espinhos:{" "}
-          <strong>{isInstalled("weapon_spiked_armor") ? "Instalada" : "Não instalada"}</strong>
+          <strong>
+            {isInstalled("weapon_spiked_armor")
+              ? "Instalada"
+              : "Não instalada"}
+          </strong>
         </p>
         {pendingWeaponSwap && (
-          <p>Existe uma solicitação pendente de troca de arma principal.</p>
+          <p>
+            Existe uma solicitação pendente de troca de arma principal.
+          </p>
         )}
       </div>
 
@@ -888,29 +974,12 @@ function UpgradeCatalog({
       </div>
 
       {regularUpgrades.length === 0 ? (
-        <EmptyState>Nenhuma melhoria disponível no catálogo.</EmptyState>
-      ) : (
-        <CardGrid>
-          {regularUpgrades.map(renderUpgradeCard)}
-        </CardGrid>
-      )}
-
-      <div className={styles.detailHeading}>
-        <Crosshair size={16} />
-        <div>
-          <span className={styles.eyebrow}>SISTEMA DE ARMAMENTO</span>
-          <h2>ARMAMENTOS ESPECIAIS</h2>
-        </div>
-      </div>
-
-      {weaponUpgrades.length === 0 ? (
         <EmptyState>
-          Os armamentos ainda não foram cadastrados no catálogo do banco de dados.
-          Cadastre os seis códigos de armamento para que apareçam nesta área.
+          Nenhuma melhoria disponível no catálogo.
         </EmptyState>
       ) : (
         <CardGrid>
-          {weaponUpgrades.map(renderUpgradeCard)}
+          {regularUpgrades.map(renderUpgradeCard)}
         </CardGrid>
       )}
 
@@ -922,6 +991,7 @@ function UpgradeCatalog({
               const upgrade = catalogItems.find(
                 (item) => item.code === request.upgrade_code
               );
+
               const code = String(request.upgrade_code ?? "");
 
               return (
@@ -1394,9 +1464,29 @@ function ZoneInformation({
   inventory: VanRow[];
   food: VanRow[];
 }) {
-  if (zone === "storage") return <div className={styles.zoneCards}><InventoryPanel rows={inventory} /></div>;
-  if (zone === "equipment") return <div className={styles.zoneCards}><FoodPanel rows={food} /></div>;
-  if (zone === "operations") return <div className={styles.zoneCards}><EventsPanel rows={events} /></div>;
+  if (zone === "storage") {
+    return (
+      <div className={styles.zoneCards}>
+        <InventoryPanel rows={inventory} />
+      </div>
+    );
+  }
+
+  if (zone === "equipment") {
+    return (
+      <div className={styles.zoneCards}>
+        <FoodPanel rows={food} />
+      </div>
+    );
+  }
+
+  if (zone === "operations") {
+    return (
+      <div className={styles.zoneCards}>
+        <EventsPanel rows={events} />
+      </div>
+    );
+  }
 
   if (zone === "driver") {
     return (
@@ -1412,7 +1502,11 @@ function ZoneInformation({
             <CardStat label="AGILIDADE DO MOTORISTA" value={summary.driverAgi ?? "—"} />
           </div>
         </InfoCard>
-        <InfoCard icon={Gauge} eyebrow="PROTEÇÃO" title="Resistência do veículo">
+        <InfoCard
+          icon={Gauge}
+          eyebrow="PROTEÇÃO"
+          title="Resistência do veículo"
+        >
           <div className={styles.cardStats}>
             <CardStat label="RESISTÊNCIA A DANO" value={summary.rd ?? "—"} />
             <CardStat label="DEFESA BASE" value={summary.defenseBase ?? "—"} />
@@ -1483,6 +1577,7 @@ export function VanControls({
       setNotice("ACESSO RESTRITO AO MESTRE.");
       return;
     }
+
     router.push("/van/controle");
   }
 
@@ -1515,7 +1610,10 @@ export function VanControls({
   ].includes(active);
 
   return (
-    <aside className={styles.controls} aria-label="Informações e controles da van">
+    <aside
+      className={styles.controls}
+      aria-label="Informações e controles da van"
+    >
       {/* MÉTRICAS SUPERIORES */}
 
       <div className={styles.metrics}>
@@ -1530,24 +1628,40 @@ export function VanControls({
               style={{
                 width: `${
                   stateSummary.hp !== null && stateSummary.hpMax
-                    ? Math.max(0, Math.min(100, (stateSummary.hp / stateSummary.hpMax) * 100))
+                    ? Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          (stateSummary.hp / stateSummary.hpMax) * 100
+                        )
+                      )
                     : 0
                 }%`
               }}
             />
           </div>
-          {hpLow && <span className={styles.warningText}>INTEGRIDADE NA METADE OU ABAIXO</span>}
+          {hpLow && (
+            <span className={styles.warningText}>
+              INTEGRIDADE NA METADE OU ABAIXO
+            </span>
+          )}
         </div>
 
         <div className={styles.metric}>
           <span className={styles.metricLabel}>COMBUSTÍVEL</span>
-          <strong>{stateSummary.fuel ?? "—"}<small> d6 / {stateSummary.fuelMax ?? "—"}d6</small></strong>
+          <strong>
+            {stateSummary.fuel ?? "—"}
+            <small> d6 / {stateSummary.fuelMax ?? "—"}d6</small>
+          </strong>
         </div>
 
         <div className={styles.metric}>
           <span className={styles.metricLabel}>DEFESA FINAL</span>
           <strong>{stateSummary.defense ?? "—"}</strong>
-          <small>BASE {stateSummary.defenseBase ?? "—"} + AGI {stateSummary.driverAgi ?? "—"} + MELHORIAS</small>
+          <small>
+            BASE {stateSummary.defenseBase ?? "—"} + AGI{" "}
+            {stateSummary.driverAgi ?? "—"} + MELHORIAS
+          </small>
         </div>
 
         <div className={styles.metric}>
@@ -1558,18 +1672,27 @@ export function VanControls({
 
         <div className={styles.metric}>
           <span className={styles.metricLabel}>SUCATA</span>
-          <strong>{stateSummary.scrapCount ?? "—"}<small> / {stateSummary.scrapCapacity ?? "—"}</small></strong>
+          <strong>
+            {stateSummary.scrapCount ?? "—"}
+            <small> / {stateSummary.scrapCapacity ?? "—"}</small>
+          </strong>
           <small>CAPACIDADE TOTAL</small>
         </div>
 
         <div className={styles.metric}>
           <span className={styles.metricLabel}>PASSAGEIROS</span>
-          <strong>{stateSummary.seatsMax ?? "—"}<small> ASSENTOS</small></strong>
+          <strong>
+            {stateSummary.seatsMax ?? "—"}
+            <small> ASSENTOS</small>
+          </strong>
         </div>
 
         <div className={styles.metric}>
           <span className={styles.metricLabel}>ARMAZENAMENTO</span>
-          <strong>{stateSummary.storageCapacity ?? "—"}<small> ESPAÇOS</small></strong>
+          <strong>
+            {stateSummary.storageCapacity ?? "—"}
+            <small> ESPAÇOS</small>
+          </strong>
         </div>
       </div>
 
@@ -1591,7 +1714,11 @@ export function VanControls({
           <button
             key={section.id}
             type="button"
-            className={active === section.id ? styles.sectionActive : styles.sectionButton}
+            className={
+              active === section.id
+                ? styles.sectionActive
+                : styles.sectionButton
+            }
             onClick={() => setActive(section.id)}
           >
             <section.icon size={14} />
@@ -1637,16 +1764,23 @@ export function VanControls({
             </div>
 
             {loading ? (
-              <p className={styles.emptyData}>CARREGANDO INFORMAÇÕES...</p>
+              <p className={styles.emptyData}>
+                CARREGANDO INFORMAÇÕES...
+              </p>
             ) : hasLoadError ? (
               <FriendlyLoadError />
             ) : (
               <>
                 {active === "fuel" && (
-                  <FuelPanel summary={stateSummary} inventory={data.van_inventory} />
+                  <FuelPanel
+                    summary={stateSummary}
+                    inventory={data.van_inventory}
+                  />
                 )}
 
-                {active === "defects" && <DefectsPanel rows={data.van_defects} />}
+                {active === "defects" && (
+                  <DefectsPanel rows={data.van_defects} />
+                )}
 
                 {active === "upgrades" && (
                   <UpgradeCatalog
@@ -1663,17 +1797,25 @@ export function VanControls({
                     onNotice={setNotice}
                     onSubmitted={(code) => {
                       setSubmittedCodes((previous) =>
-                        previous.includes(code) ? previous : [...previous, code]
+                        previous.includes(code)
+                          ? previous
+                          : [...previous, code]
                       );
                     }}
                   />
                 )}
 
-                {active === "inventory" && <InventoryPanel rows={data.van_inventory} />}
+                {active === "inventory" && (
+                  <InventoryPanel rows={data.van_inventory} />
+                )}
 
-                {active === "food" && <FoodPanel rows={data.van_food} />}
+                {active === "food" && (
+                  <FoodPanel rows={data.van_food} />
+                )}
 
-                {active === "repairs" && <RepairsPanel rows={data.van_repairs} />}
+                {active === "repairs" && (
+                  <RepairsPanel rows={data.van_repairs} />
+                )}
 
                 {active === "requests" && (
                   <RequestsPanel
@@ -1683,12 +1825,16 @@ export function VanControls({
                   />
                 )}
 
-                {active === "events" && <EventsPanel rows={data.van_events} />}
+                {active === "events" && (
+                  <EventsPanel rows={data.van_events} />
+                )}
               </>
             )}
 
             {activeSection.note && (
-              <p className={styles.policyNote}>{activeSection.note}</p>
+              <p className={styles.policyNote}>
+                {activeSection.note}
+              </p>
             )}
 
             {hasAdminAction && (
