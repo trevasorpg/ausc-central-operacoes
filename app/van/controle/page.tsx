@@ -30,6 +30,7 @@ type ConditionForm = {
   storage_capacity: string;
   scrap_count: string;
   scrap_capacity: string;
+  fuel_dice: string;
 };
 
 type DefectDefinition = {
@@ -48,7 +49,8 @@ const EMPTY_FORM: ConditionForm = {
   seats_max: "",
   storage_capacity: "",
   scrap_count: "",
-  scrap_capacity: ""
+  scrap_capacity: "",
+  fuel_dice: ""
 };
 
 const EMPTY_RECORDS: Record<TableId, Row[]> = {
@@ -485,7 +487,8 @@ export default function VanAdminPage() {
       seats_max: String(stateRecord.seats_max ?? 8),
       storage_capacity: String(stateRecord.storage_capacity ?? 10),
       scrap_count: String(stateRecord.scrap_count ?? 0),
-      scrap_capacity: String(stateRecord.scrap_capacity ?? 10)
+      scrap_capacity: String(stateRecord.scrap_capacity ?? 10),
+      fuel_dice: String(stateRecord.fuel_dice ?? 0)
     });
   }, [stateRecord]);
 
@@ -547,7 +550,11 @@ export default function VanAdminPage() {
       seats_max: Math.max(0, numberValue(values.seats_max)),
       storage_capacity: Math.max(0, numberValue(values.storage_capacity)),
       scrap_count: Math.max(0, numberValue(values.scrap_count)),
-      scrap_capacity: Math.max(0, numberValue(values.scrap_capacity))
+      scrap_capacity: Math.max(0, numberValue(values.scrap_capacity)),
+      fuel_dice: Math.min(
+        Math.max(0, numberValue(stateRecord.fuel_dice_max, 10)),
+        Math.max(0, Math.floor(numberValue(values.fuel_dice)))
+      )
     };
 
     if (payload.scrap_count > payload.scrap_capacity) {
@@ -584,7 +591,8 @@ export default function VanAdminPage() {
         seats_max: String(payload.seats_max),
         storage_capacity: String(payload.storage_capacity),
         scrap_count: String(payload.scrap_count),
-        scrap_capacity: String(payload.scrap_capacity)
+        scrap_capacity: String(payload.scrap_capacity),
+        fuel_dice: String(payload.fuel_dice)
       });
 
       await loadData();
@@ -1801,6 +1809,38 @@ export default function VanAdminPage() {
 
               {!isDestroyed && (
                 <>
+                  <div className="admin-card" style={{ marginTop: 24 }}>
+                    <h2>COMBUSTÍVEL</h2>
+
+                    <p>
+                      Ajuste manualmente a quantidade atual de dados de
+                      combustível. O limite máximo permanece definido no
+                      registro da Van.
+                    </p>
+
+                    <Field
+                      label={`DADOS DE COMBUSTÍVEL (MÁXIMO: ${readable(stateRecord.fuel_dice_max)}d6)`}
+                      type="number"
+                      min={0}
+                      max={numberValue(stateRecord.fuel_dice_max, 10)}
+                      value={form.fuel_dice}
+                      onChange={(value) => updateField("fuel_dice", value)}
+                    />
+
+                    <button
+                      className="primary-action"
+                      disabled={saving}
+                      onClick={() =>
+                        void persistCondition(
+                          {},
+                          "COMBUSTÍVEL DA VAN ATUALIZADO."
+                        )
+                      }
+                    >
+                      {saving ? "SALVANDO..." : "SALVAR COMBUSTÍVEL"}
+                    </button>
+                  </div>
+
                   <div className="admin-card" style={{ marginTop: 24 }}>
                     <h2>VIDA E INTEGRIDADE</h2>
 
